@@ -16,11 +16,10 @@
     }
     html, body {
       width: 100%;
-      height: 100%;
+      height: 100dvh;
       overflow: hidden;
       overscroll-behavior: none;
       -webkit-text-size-adjust: 100%;
-      touch-action: pan-y;
     }
     body {
       background: radial-gradient(circle at top left, #1e1b4b 0%, #090d16 55%, #042f2e 100%);
@@ -28,82 +27,83 @@
       display: flex;
       justify-content: center;
       align-items: center;
-      min-height: 100vh;
-      padding: 12px;
+      padding: 8px;
     }
     .app-container {
       position: relative;
-      background: linear-gradient(180deg, #172036 0%, #111827 100%);
+      background: linear-gradient(180deg, #162038 0%, #0f172a 100%);
       width: 100%;
       max-width: 480px;
-      border-radius: 20px;
+      height: 100%;
+      max-height: 760px;
+      border-radius: 18px;
       border: 1px solid rgba(56, 189, 248, 0.28);
-      box-shadow: 0 18px 45px rgba(0, 0, 0, 0.65), 0 0 28px rgba(14, 165, 233, 0.16);
+      box-shadow: 0 16px 40px rgba(0, 0, 0, 0.65), 0 0 24px rgba(14, 165, 233, 0.14);
       overflow: hidden;
       display: flex;
       flex-direction: column;
-      height: 92vh;
-      max-height: 760px;
       user-select: none;
     }
+
+    /* Running Text */
     .marquee-bar {
       background: linear-gradient(90deg, #0284c7, #7c3aed, #0d9488);
       color: #ffffff;
-      padding: 7px 0;
+      padding: 5px 0;
       overflow: hidden;
       white-space: nowrap;
-      font-size: 0.78rem;
+      font-size: 0.72rem;
       font-weight: 600;
-      letter-spacing: 0.2px;
+      flex-shrink: 0;
     }
     .marquee-track { display: inline-block; padding-left: 100%; animation: runningText 18s linear infinite; }
     @keyframes runningText {
       0% { transform: translateX(0); }
       100% { transform: translateX(-100%); }
     }
+
+    /* Header */
     .header {
       background: linear-gradient(135deg, #1e293b 0%, #2e1065 100%);
-      padding: 15px 18px;
+      padding: 10px 14px;
       display: flex;
       justify-content: space-between;
       align-items: center;
       border-bottom: 1px solid rgba(148, 163, 184, 0.2);
       gap: 8px;
+      flex-shrink: 0;
     }
     .header h1 {
-      font-size: 1.02rem;
+      font-size: 0.94rem;
       font-weight: 700;
       background: linear-gradient(90deg, #67e8f9, #f0abfc, #fde047);
       -webkit-background-clip: text;
       -webkit-text-fill-color: transparent;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
     }
     .status-badge {
-      font-size: 0.74rem;
-      padding: 4px 11px;
+      font-size: 0.7rem;
+      padding: 3px 9px;
       border-radius: 999px;
       background: linear-gradient(135deg, #f59e0b, #ea580c);
       color: #ffffff;
       font-weight: 700;
       flex-shrink: 0;
-      box-shadow: 0 2px 10px rgba(245, 158, 11, 0.35);
     }
-    .status-badge.ready {
-      background: linear-gradient(135deg, #06b6d4, #3b82f6);
-      color: #ffffff;
-      box-shadow: 0 2px 10px rgba(6, 182, 212, 0.4);
-    }
-    .status-badge.connected {
-      background: linear-gradient(135deg, #10b981, #059669);
-      color: #ffffff;
-      box-shadow: 0 2px 12px rgba(16, 185, 129, 0.45);
-    }
+    .status-badge.ready { background: linear-gradient(135deg, #06b6d4, #3b82f6); }
+    .status-badge.connected { background: linear-gradient(135deg, #10b981, #059669); }
+
+    /* Connection & ID Controls */
     .connection-panel {
-      padding: 14px 18px;
-      background-color: rgba(15, 23, 42, 0.65);
+      padding: 10px 14px;
+      background-color: rgba(15, 23, 42, 0.7);
       border-bottom: 1px solid rgba(148, 163, 184, 0.16);
       display: flex;
       flex-direction: column;
-      gap: 10px;
+      gap: 8px;
+      flex-shrink: 0;
     }
     .id-box {
       display: flex;
@@ -111,48 +111,47 @@
       align-items: center;
       background-color: #090e1a;
       border: 1px solid rgba(56, 189, 248, 0.25);
-      padding: 10px 12px;
-      border-radius: 10px;
-      font-size: 0.84rem;
-      gap: 8px;
+      padding: 7px 10px;
+      border-radius: 9px;
+      font-size: 0.78rem;
+      gap: 6px;
     }
     .id-box span {
       color: #22d3ee;
       font-family: monospace;
       font-weight: 600;
-      word-break: break-all;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
     }
-    .id-actions { display: flex; gap: 6px; flex-shrink: 0; }
+    .id-actions { display: flex; gap: 5px; flex-shrink: 0; }
+
     button {
       cursor: pointer;
       border: none;
-      border-radius: 10px;
-      padding: 8px 11px;
+      border-radius: 8px;
+      padding: 7px 10px;
       font-weight: 700;
-      font-size: 0.79rem;
+      font-size: 0.75rem;
       transition: transform 0.12s ease, opacity 0.2s ease, filter 0.2s ease;
     }
     button:active:not(:disabled) { transform: scale(0.97); }
     button:hover:not(:disabled) { filter: brightness(1.08); }
     button:disabled { opacity: 0.38; cursor: not-allowed; }
-    .btn-copy {
-      background: linear-gradient(135deg, #0ea5e9, #2563eb);
-      color: #ffffff;
-    }
-    .btn-reset {
-      background: linear-gradient(135deg, #8b5cf6, #6d28d9);
-      color: #ffffff;
-    }
-    .connect-row { display: flex; gap: 8px; }
+
+    .btn-copy { background: linear-gradient(135deg, #0ea5e9, #2563eb); color: #ffffff; }
+    .btn-reset { background: linear-gradient(135deg, #8b5cf6, #6d28d9); color: #ffffff; }
+    .connect-row { display: flex; gap: 7px; }
     input[type="text"] {
       flex: 1;
+      min-width: 0;
       background-color: #090e1a;
       border: 1px solid rgba(148, 163, 184, 0.3);
       color: #f8fafc;
-      padding: 10px 12px;
-      border-radius: 10px;
+      padding: 8px 10px;
+      border-radius: 9px;
       outline: none;
-      font-size: 16px;
+      font-size: 15px;
       user-select: text;
     }
     input[type="text"]:focus {
@@ -162,57 +161,135 @@
     .btn-primary {
       background: linear-gradient(135deg, #3b82f6, #6366f1);
       color: white;
-      box-shadow: 0 4px 12px rgba(59, 130, 246, 0.3);
+      flex-shrink: 0;
     }
+
+    /* Online Users Section */
+    .online-panel {
+      padding: 8px 14px;
+      background: rgba(15, 23, 42, 0.5);
+      border-bottom: 1px solid rgba(148, 163, 184, 0.16);
+      flex-shrink: 0;
+    }
+    .online-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 0.73rem;
+      font-weight: 700;
+      color: #a5f3fc;
+      margin-bottom: 6px;
+    }
+    .online-count {
+      background: rgba(16, 185, 129, 0.2);
+      color: #34d399;
+      border: 1px solid rgba(52, 211, 153, 0.35);
+      padding: 1px 7px;
+      border-radius: 999px;
+      font-size: 0.68rem;
+    }
+    .online-list {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      max-height: 76px;
+      overflow-y: auto;
+    }
+    .online-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      background: #090e1a;
+      border: 1px solid rgba(148, 163, 184, 0.18);
+      border-radius: 8px;
+      padding: 5px 8px;
+      font-size: 0.74rem;
+    }
+    .online-user-info {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      min-width: 0;
+    }
+    .online-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background-color: #22c55e;
+      box-shadow: 0 0 6px #22c55e;
+      flex-shrink: 0;
+    }
+    .online-label {
+      color: #e2e8f0;
+      font-weight: 600;
+      flex-shrink: 0;
+    }
+    .online-id {
+      color: #38bdf8;
+      font-family: monospace;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .online-btns {
+      display: flex;
+      gap: 4px;
+      flex-shrink: 0;
+    }
+    .btn-mini {
+      padding: 4px 7px;
+      font-size: 0.69rem;
+      border-radius: 6px;
+    }
+    .btn-use {
+      background: linear-gradient(135deg, #10b981, #059669);
+      color: #ffffff;
+    }
+    .online-empty {
+      font-size: 0.72rem;
+      color: #94a3b8;
+      padding: 3px 2px;
+    }
+
+    /* Call Bar */
     .call-controls {
       display: grid;
       grid-template-columns: repeat(4, 1fr);
-      gap: 7px;
-      padding: 10px 16px;
+      gap: 6px;
+      padding: 8px 14px;
       background: linear-gradient(90deg, #090e1a, #131c31);
       border-bottom: 1px solid rgba(148, 163, 184, 0.18);
+      flex-shrink: 0;
     }
-    .btn-call {
-      background: linear-gradient(135deg, #22c55e, #15803d);
-      color: white;
-      box-shadow: 0 3px 10px rgba(34, 197, 94, 0.3);
-    }
-    .btn-mute {
-      background: linear-gradient(135deg, #f59e0b, #d97706);
-      color: white;
-      box-shadow: 0 3px 10px rgba(245, 158, 11, 0.28);
-    }
-    .btn-speaker {
-      background: linear-gradient(135deg, #06b6d4, #0284c7);
-      color: white;
-      box-shadow: 0 3px 10px rgba(6, 182, 212, 0.32);
-    }
+    .btn-call { background: linear-gradient(135deg, #22c55e, #15803d); color: white; }
+    .btn-mute { background: linear-gradient(135deg, #f59e0b, #d97706); color: white; }
+    .btn-speaker { background: linear-gradient(135deg, #06b6d4, #0284c7); color: white; }
     .btn-speaker.loud-active {
       background: linear-gradient(135deg, #a855f7, #ec4899);
-      box-shadow: 0 0 14px rgba(236, 72, 153, 0.45);
+      box-shadow: 0 0 12px rgba(236, 72, 153, 0.4);
     }
-    .btn-hangup {
-      background: linear-gradient(135deg, #ef4444, #be123c);
-      color: white;
-      box-shadow: 0 3px 10px rgba(239, 68, 68, 0.3);
-    }
+    .btn-hangup { background: linear-gradient(135deg, #ef4444, #be123c); color: white; }
+
+    /* Chat Area (Always Visible & Scrollable) */
     .chat-box {
       flex: 1;
-      padding: 16px 18px;
+      min-height: 120px;
+      padding: 12px 14px;
       overflow-y: auto;
       overscroll-behavior: contain;
       display: flex;
       flex-direction: column;
-      gap: 10px;
+      gap: 8px;
       background: radial-gradient(circle at bottom right, rgba(139, 92, 246, 0.08), transparent 60%);
       user-select: text;
     }
     .message {
-      max-width: 80%;
-      padding: 10px 14px;
-      border-radius: 14px;
-      font-size: 0.9rem;
-      line-height: 1.4;
+      max-width: 82%;
+      padding: 8px 12px;
+      border-radius: 12px;
+      font-size: 0.85rem;
+      line-height: 1.35;
       word-wrap: break-word;
     }
     .message.me {
@@ -220,7 +297,6 @@
       color: white;
       align-self: flex-end;
       border-bottom-right-radius: 3px;
-      box-shadow: 0 4px 12px rgba(99, 102, 241, 0.28);
     }
     .message.peer {
       background: linear-gradient(135deg, #1e293b, #312e81);
@@ -232,17 +308,20 @@
     .message.system {
       background-color: transparent;
       color: #94a3b8;
-      font-size: 0.78rem;
+      font-size: 0.72rem;
       align-self: center;
       text-align: center;
-      padding: 4px;
+      padding: 2px 4px;
     }
+
+    /* Bottom Chat Input */
     .chat-input-area {
-      padding: 12px 18px;
-      background-color: rgba(15, 23, 42, 0.85);
-      border-top: 1px solid rgba(148, 163, 184, 0.18);
+      padding: 10px 14px;
+      background-color: rgba(9, 14, 26, 0.92);
+      border-top: 1px solid rgba(148, 163, 184, 0.2);
       display: flex;
-      gap: 8px;
+      gap: 7px;
+      flex-shrink: 0;
     }
 
     /* Incoming Call Pop-up */
@@ -262,17 +341,17 @@
       background: linear-gradient(160deg, #1e293b, #2e1065);
       border: 1px solid rgba(103, 232, 249, 0.4);
       border-radius: 18px;
-      padding: 22px;
+      padding: 20px;
       width: 100%;
-      max-width: 340px;
+      max-width: 330px;
       text-align: center;
       box-shadow: 0 14px 36px rgba(0, 0, 0, 0.7);
     }
-    .call-modal h2 { font-size: 1.08rem; margin-bottom: 8px; color: #67e8f9; }
-    .call-modal p { font-size: 0.85rem; color: #e2e8f0; margin-bottom: 18px; word-break: break-all; }
+    .call-modal h2 { font-size: 1.05rem; margin-bottom: 8px; color: #67e8f9; }
+    .call-modal p { font-size: 0.84rem; color: #e2e8f0; margin-bottom: 16px; word-break: break-all; }
     .call-modal-actions { display: flex; gap: 10px; justify-content: center; }
-    .btn-answer { background: linear-gradient(135deg, #22c55e, #15803d); color: white; flex: 1; padding: 10px 14px; }
-    .btn-decline { background: linear-gradient(135deg, #ef4444, #be123c); color: white; flex: 1; padding: 10px 14px; }
+    .btn-answer { background: linear-gradient(135deg, #22c55e, #15803d); color: white; flex: 1; padding: 10px 12px; }
+    .btn-decline { background: linear-gradient(135deg, #ef4444, #be123c); color: white; flex: 1; padding: 10px 12px; }
   </style>
 </head>
 <body>
@@ -299,6 +378,16 @@
       <div class="connect-row">
         <input type="text" id="remoteIdInput" placeholder="Paste friend's ID here..." />
         <button type="button" class="btn-primary" id="connectBtn" onclick="connectToPeer()">Connect</button>
+      </div>
+    </div>
+
+    <div class="online-panel">
+      <div class="online-header">
+        <span>🟢 Online Users</span>
+        <span class="online-count" id="onlineCount">0 online</span>
+      </div>
+      <div class="online-list" id="onlineList">
+        <div class="online-empty">Walang ibang online pa sa ngayon.</div>
       </div>
     </div>
 
@@ -356,6 +445,9 @@
 
     const myIdEl = document.getElementById('myId');
     const statusBadge = document.getElementById('statusBadge');
+    const onlineListEl = document.getElementById('onlineList');
+    const onlineCountEl = document.getElementById('onlineCount');
+    const remoteIdInput = document.getElementById('remoteIdInput');
     const chatBox = document.getElementById('chatBox');
     const messageInput = document.getElementById('messageInput');
     const sendBtn = document.getElementById('sendBtn');
@@ -367,7 +459,6 @@
     const incomingCallModal = document.getElementById('incomingCallModal');
     const incomingCallerText = document.getElementById('incomingCallerText');
 
-    // Pigilan ang pinch zoom sa mobile browsers
     document.addEventListener('gesturestart', (e) => e.preventDefault(), { passive: false });
     document.addEventListener('gesturechange', (e) => e.preventDefault(), { passive: false });
     document.addEventListener('gestureend', (e) => e.preventDefault(), { passive: false });
@@ -409,6 +500,72 @@
       div.textContent = text;
       chatBox.appendChild(div);
       chatBox.scrollTop = chatBox.scrollHeight;
+    }
+
+    function renderOnlineUsers(users) {
+      const myCurrentId = getPersistentId(false);
+      const others = (Array.isArray(users) ? users : []).filter(id => id && id !== myCurrentId);
+      onlineCountEl.textContent = `${others.length} online`;
+
+      onlineListEl.innerHTML = '';
+      if (others.length === 0) {
+        const empty = document.createElement('div');
+        empty.className = 'online-empty';
+        empty.textContent = 'Walang ibang online pa sa ngayon.';
+        onlineListEl.appendChild(empty);
+        return;
+      }
+
+      others.forEach((peerId) => {
+        const row = document.createElement('div');
+        row.className = 'online-item';
+
+        const info = document.createElement('div');
+        info.className = 'online-user-info';
+
+        const dot = document.createElement('span');
+        dot.className = 'online-dot';
+
+        const label = document.createElement('span');
+        label.className = 'online-label';
+        label.textContent = 'Online:';
+
+        const idSpan = document.createElement('span');
+        idSpan.className = 'online-id';
+        idSpan.textContent = peerId;
+
+        info.appendChild(dot);
+        info.appendChild(label);
+        info.appendChild(idSpan);
+
+        const actions = document.createElement('div');
+        actions.className = 'online-btns';
+
+        const copyBtn = document.createElement('button');
+        copyBtn.type = 'button';
+        copyBtn.className = 'btn-copy btn-mini';
+        copyBtn.textContent = 'Copy';
+        copyBtn.onclick = () => {
+          navigator.clipboard?.writeText(peerId).catch(() => {});
+          addSystemMessage('Copied online ID: ' + peerId);
+        };
+
+        const fillBtn = document.createElement('button');
+        fillBtn.type = 'button';
+        fillBtn.className = 'btn-use btn-mini';
+        fillBtn.textContent = 'Paste';
+        fillBtn.onclick = () => {
+          remoteIdInput.value = peerId;
+          addSystemMessage('Na-paste ang ID: ' + peerId);
+        };
+
+        actions.appendChild(copyBtn);
+        actions.appendChild(fillBtn);
+
+        row.appendChild(info);
+        row.appendChild(actions);
+        onlineListEl.appendChild(row);
+      });
     }
 
     function showIncomingCallModal(fromId) {
@@ -497,7 +654,12 @@
         addSystemMessage('Ready! Pwede mo nang i-share ang ID mo.');
       });
 
+      socket.on('online-users', (users) => {
+        renderOnlineUsers(users);
+      });
+
       socket.on('disconnect', () => {
+        renderOnlineUsers([]);
         if (!localStream && (!pc || pc.connectionState !== 'connected')) {
           myIdEl.textContent = 'Reconnecting...';
           setBadge('', 'Reconnecting');
@@ -617,7 +779,7 @@
     }
 
     async function connectToPeer() {
-      const targetId = document.getElementById('remoteIdInput').value.trim();
+      const targetId = remoteIdInput.value.trim();
       if (!targetId) return alert('Ilagay muna ang ID ng kausap mo.');
       if (targetId === getPersistentId(false)) return alert('Hindi mo pwedeng i-connect ang sarili mong ID.');
       if (!socket || !socket.connected) return alert('Hindi pa konektado sa server.');
@@ -753,7 +915,7 @@
     function copyId() {
       const idText = myIdEl.textContent;
       if (!idText || idText.includes('Connecting')) return;
-      navigator.clipboard.writeText(idText);
+      navigator.clipboard?.writeText(idText).catch(() => {});
       addSystemMessage('Copied ID: ' + idText);
     }
 
