@@ -49,7 +49,7 @@
   <div class="app-container">
     <div class="marquee-bar">
       <div class="marquee-track">
-        🎙️ P2P Voice & Chat — Real-time peer-to-peer voice calling at messaging app • Ginawa ni Jay Sedan • Isang persistent ID lang bawat device •
+        🎙️ P2P Voice & Chat — Real-time peer-to-peer voice calling at messaging app • Ginawa ni Jay Sedan •
       </div>
     </div>
 
@@ -63,7 +63,7 @@
         <div>Your ID: <span id="myId">Connecting...</span></div>
         <div class="id-actions">
           <button class="btn-copy" onclick="copyId()">Copy</button>
-          <button class="btn-reset" onclick="resetConnection(true)" title="Generate New ID & Reconnect">↻</button>
+          <button class="btn-reset" onclick="resetConnection(true)" title="New ID">↻</button>
         </div>
       </div>
       <div class="connect-row">
@@ -116,26 +116,13 @@
     const hangupBtn = document.getElementById('hangupBtn');
     const remoteAudio = document.getElementById('remoteAudio');
 
-    function generatePeerId() {
-      const rand = Math.random().toString(36).substring(2, 8);
-      const timePart = Date.now().toString(36).slice(-4);
-      return `peer-${timePart}-${rand}`;
-    }
-
-    function getOrCreatePersistentId(forceNew = false) {
-      let savedId = localStorage.getItem(STORAGE_ID_KEY);
-      if (!savedId || forceNew) {
-        savedId = generatePeerId();
-        localStorage.setItem(STORAGE_ID_KEY, savedId);
+    function getPersistentId(forceNew = false) {
+      let id = localStorage.getItem(STORAGE_ID_KEY);
+      if (!id || forceNew) {
+        id = 'peer-' + Math.random().toString(36).substring(2, 6) + '-' + Math.random().toString(36).substring(2, 8);
+        localStorage.setItem(STORAGE_ID_KEY, id);
       }
-      return savedId;
-    }
-
-    function hasActiveCallOrConnection() {
-      const hasAudio = Boolean(localStream && localStream.getAudioTracks().some(t => t.readyState === 'live'));
-      const pcActive = Boolean(pc && (pc.connectionState === 'connected' || pc.connectionState === 'connecting'));
-      const dcOpen = Boolean(dataChannel && dataChannel.readyState === 'open');
-      return hasAudio || pcActive || dcOpen;
+      return id;
     }
 
     function setBadge(cls, text) {
@@ -159,23 +146,15 @@
       chatBox.scrollTop = chatBox.scrollHeight;
     }
 
-    function initSocket(forceNewId = false) {
-      const peerId = getOrCreatePersistentId(forceNewId);
-
-      if (socket) {
-        socket.removeAllListeners();
-        socket.disconnect();
-      }
-
+    function initSocket(forceNew = false) {
+      const peerId = getPersistentId(forceNew);
+      if (socket) socket.disconnect();
       myIdEl.textContent = peerId;
-      if (!hasActiveCallOrConnection()) {
+      if (!localStream && (!pc || pc.connectionState !== 'connected')) {
         setBadge('', 'Connecting');
       }
 
-      socket = io({
-        query: { peerId },
-        transports: ['websocket', 'polling']
-      });
+      socket = io({ transports: ['websocket', 'polling'] });
 
       socket.on('connect', () => {
         myIdEl.textContent = peerId;
@@ -185,20 +164,19 @@
         } else {
           setBadge('ready', 'Ready');
         }
-        addSystemMessage('Ready! Isang ID lang ang naka-save sa device mo.');
+        addSystemMessage('Ready! Pwede mo nang i-share ang ID mo.');
       });
 
       socket.on('disconnect', () => {
-        if (!hasActiveCallOrConnection()) {
+        if (!localStream && (!pc || pc.connectionState !== 'connected')) {
+          myIdEl.textContent = 'Reconnecting...';
           setBadge('', 'Reconnecting');
           setChatEnabled(false);
-        } else {
-          addSystemMessage('Nagre-reconnect ang signaling socket; tuloy pa rin ang call.');
         }
       });
 
       socket.on('connect_error', (err) => {
-        if (!hasActiveCallOrConnection()) {
+        if (!localStream) {
           addSystemMessage('Socket error: ' + (err.message || 'Connection failed'));
         }
       });
@@ -223,13 +201,11 @@
     }
 
     function createPeerConnection(isInitiator) {
-      if (pc && pc.signalingState !== 'closed') {
-        return;
-      }
+      if (pc) pc.close();
       pc = new RTCPeerConnection(rtcConfig);
 
       pc.onicecandidate = (event) => {
-        if (event.candidate && remoteId && socket && socket.connected) {
+        if (event.candidate && remoteId) {
           socket.emit('signal', { to: remoteId, data: { candidate: event.candidate } });
         }
       };
@@ -270,9 +246,10 @@
       dataChannel.onclose = () => {
         if (!localStream) {
           setChatEnabled(false);
+          cleanupCall();
           setBadge('ready', 'Ready');
         }
-        addSystemMessage('Naputol ang data channel sa kausap.');
+        addSystemMessage('Naputol ang koneksyon sa kausap.');
       };
     }
 
@@ -284,9 +261,8 @@
 
     async function connectToPeer() {
       const targetId = document.getElementById('remoteIdInput').value.trim();
-      const currentMyId = getOrCreatePersistentId(false);
       if (!targetId) return alert('Ilagay muna ang ID ng kausap mo.');
-      if (targetId === currentMyId) return alert('Hindi mo pwedeng i-connect ang sarili mong ID.');
+      if (targetId === getPersistentId(false)) return alert('Hindi mo pwedeng i-connect ang sarili mong ID.');
       if (!socket || !socket.connected) return alert('Hindi pa konektado sa server.');
 
       remoteId = targetId;
@@ -348,16 +324,15 @@
       callBtn.disabled = !(dataChannel && dataChannel.readyState === 'open');
     }
 
-    function resetConnection(forceNewId = false) {
-      if (hasActiveCallOrConnection() && !forceNewId) {
-        addSystemMessage('May active call/connection—hindi pinutol ang tawag.');
+    function resetConnection(forceNew = false) {
+      if (!forceNew && (localStream || (pc && pc.connectionState === 'connected'))) {
         initSocket(false);
         return;
       }
       if (pc) { pc.close(); pc = null; }
       cleanupCall();
       setChatEnabled(false);
-      initSocket(forceNewId);
+      initSocket(forceNew);
     }
 
     function copyId() {
