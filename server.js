@@ -1,13 +1,12 @@
+const path = require('path');
 const express = require('express');
 const { ExpressPeerServer } = require('peer');
 
 const app = express();
 const port = process.env.PORT || 9000;
 
-// Health check / status route para hindi "Cannot GET /" kapag binuksan sa browser
-app.get('/', (req, res) => {
-  res.status(200).send('PeerJS Signaling Server is running.');
-});
+// I-serve ang frontend interface mula sa folder na "public"
+app.use(express.static(path.join(__dirname, 'public')));
 
 const server = app.listen(port, () => {
   console.log(`Server listening on port ${port}`);
