@@ -43,6 +43,7 @@
       display: flex;
       flex-direction: column;
       user-select: none;
+      -webkit-user-select: none;
     }
 
     /* Running Text */
@@ -153,6 +154,7 @@
       outline: none;
       font-size: 15px;
       user-select: text;
+      -webkit-user-select: text;
     }
     input[type="text"]:focus {
       border-color: #22d3ee;
@@ -220,11 +222,7 @@
       box-shadow: 0 0 6px #22c55e;
       flex-shrink: 0;
     }
-    .online-label {
-      color: #e2e8f0;
-      font-weight: 600;
-      flex-shrink: 0;
-    }
+    .online-label { color: #e2e8f0; font-weight: 600; flex-shrink: 0; }
     .online-id {
       color: #38bdf8;
       font-family: monospace;
@@ -232,25 +230,10 @@
       text-overflow: ellipsis;
       white-space: nowrap;
     }
-    .online-btns {
-      display: flex;
-      gap: 4px;
-      flex-shrink: 0;
-    }
-    .btn-mini {
-      padding: 4px 7px;
-      font-size: 0.69rem;
-      border-radius: 6px;
-    }
-    .btn-use {
-      background: linear-gradient(135deg, #10b981, #059669);
-      color: #ffffff;
-    }
-    .online-empty {
-      font-size: 0.72rem;
-      color: #94a3b8;
-      padding: 3px 2px;
-    }
+    .online-btns { display: flex; gap: 4px; flex-shrink: 0; }
+    .btn-mini { padding: 4px 7px; font-size: 0.69rem; border-radius: 6px; }
+    .btn-use { background: linear-gradient(135deg, #10b981, #059669); color: #ffffff; }
+    .online-empty { font-size: 0.72rem; color: #94a3b8; padding: 3px 2px; }
 
     /* Call Bar */
     .call-controls {
@@ -282,7 +265,6 @@
       flex-direction: column;
       gap: 8px;
       background: radial-gradient(circle at bottom right, rgba(139, 92, 246, 0.08), transparent 60%);
-      user-select: text;
     }
     .message-wrapper {
       display: flex;
@@ -290,32 +272,24 @@
       max-width: 82%;
       gap: 2px;
     }
-    .message-wrapper.me {
-      align-self: flex-end;
-      align-items: flex-end;
-    }
-    .message-wrapper.peer {
-      align-self: flex-start;
-      align-items: flex-start;
-    }
+    .message-wrapper.me { align-self: flex-end; align-items: flex-end; }
+    .message-wrapper.peer { align-self: flex-start; align-items: flex-start; }
     .sender-tag {
       font-size: 0.67rem;
       font-weight: 700;
       padding: 0 4px;
       letter-spacing: 0.2px;
     }
-    .message-wrapper.me .sender-tag {
-      color: #67e8f9;
-    }
-    .message-wrapper.peer .sender-tag {
-      color: #fbbf24;
-    }
+    .message-wrapper.me .sender-tag { color: #67e8f9; }
+    .message-wrapper.peer .sender-tag { color: #fbbf24; }
     .message {
       padding: 8px 12px;
       border-radius: 12px;
       font-size: 0.85rem;
       line-height: 1.35;
       word-wrap: break-word;
+      cursor: pointer;
+      -webkit-touch-callout: none;
     }
     .message.me {
       background: linear-gradient(135deg, #0284c7, #2563eb);
@@ -331,6 +305,26 @@
       border: 1px solid rgba(251, 191, 36, 0.5);
       box-shadow: 0 4px 12px rgba(217, 119, 6, 0.22);
     }
+    .message.unsent {
+      background: rgba(30, 41, 59, 0.75) !important;
+      color: #94a3b8 !important;
+      border: 1px dashed rgba(148, 163, 184, 0.35) !important;
+      box-shadow: none !important;
+      font-style: italic;
+      cursor: default;
+    }
+    .quoted-preview {
+      font-size: 0.72rem;
+      padding: 4px 8px;
+      border-radius: 7px;
+      margin-bottom: 4px;
+      background: rgba(9, 14, 26, 0.45);
+      border-left: 3px solid #67e8f9;
+      color: #e2e8f0;
+    }
+    .message.peer .quoted-preview {
+      border-left-color: #fbbf24;
+    }
     .message.system {
       background-color: transparent;
       color: #94a3b8;
@@ -339,6 +333,31 @@
       text-align: center;
       padding: 2px 4px;
     }
+
+    /* Long-Press Action Bar & Reply Banner */
+    .action-bar {
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 7px 14px;
+      background: rgba(30, 41, 59, 0.96);
+      border-top: 1px solid rgba(103, 232, 249, 0.35);
+      font-size: 0.76rem;
+      flex-shrink: 0;
+    }
+    .action-bar.show { display: flex; }
+    .action-bar-text {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      color: #e2e8f0;
+      flex: 1;
+    }
+    .action-bar-btns { display: flex; gap: 6px; flex-shrink: 0; }
+    .btn-reply-action { background: linear-gradient(135deg, #0ea5e9, #2563eb); color: #fff; padding: 5px 9px; font-size: 0.72rem; }
+    .btn-unsend-action { background: linear-gradient(135deg, #ef4444, #be123c); color: #fff; padding: 5px 9px; font-size: 0.72rem; }
+    .btn-cancel-action { background: #475569; color: #fff; padding: 5px 8px; font-size: 0.72rem; }
 
     /* Bottom Chat Input */
     .chat-input-area {
@@ -428,6 +447,24 @@
       <div class="message system">Kumokonekta sa server (kung naka-sleep, hintayin ng hanggang ~50s)...</div>
     </div>
 
+    <!-- Long-Press Menu Bar -->
+    <div class="action-bar" id="longPressBar">
+      <span class="action-bar-text" id="longPressPreview">Message actions</span>
+      <div class="action-bar-btns">
+        <button type="button" class="btn-reply-action" id="actionReplyBtn" onclick="triggerReplyFromMenu()">Reply</button>
+        <button type="button" class="btn-unsend-action" id="actionUnsendBtn" onclick="triggerUnsendFromMenu()">Unsend</button>
+        <button type="button" class="btn-cancel-action" onclick="hideLongPressMenu()">✕</button>
+      </div>
+    </div>
+
+    <!-- Active Reply Banner -->
+    <div class="action-bar" id="replyBanner">
+      <span class="action-bar-text" id="replyBannerText">Replying to...</span>
+      <div class="action-bar-btns">
+        <button type="button" class="btn-cancel-action" onclick="clearActiveReply()">✕</button>
+      </div>
+    </div>
+
     <div class="chat-input-area">
       <input type="text" id="messageInput" placeholder="Type a message..." disabled onkeypress="handleKeyPress(event)" />
       <button type="button" class="btn-primary" id="sendBtn" onclick="sendMessage()" disabled>Send</button>
@@ -469,6 +506,10 @@
     let pendingCallOffer = null;
     let pendingCallerFrom = null;
 
+    const messagesMap = new Map(); // msgId -> { id, text, sender, replyTo, unsent, bubbleEl, textEl }
+    let selectedMsgForMenu = null;
+    let activeReplyTarget = null;
+
     const myIdEl = document.getElementById('myId');
     const statusBadge = document.getElementById('statusBadge');
     const onlineListEl = document.getElementById('onlineList');
@@ -484,6 +525,11 @@
     const remoteAudio = document.getElementById('remoteAudio');
     const incomingCallModal = document.getElementById('incomingCallModal');
     const incomingCallerText = document.getElementById('incomingCallerText');
+    const longPressBar = document.getElementById('longPressBar');
+    const longPressPreview = document.getElementById('longPressPreview');
+    const actionUnsendBtn = document.getElementById('actionUnsendBtn');
+    const replyBanner = document.getElementById('replyBanner');
+    const replyBannerText = document.getElementById('replyBannerText');
 
     document.addEventListener('gesturestart', (e) => e.preventDefault(), { passive: false });
     document.addEventListener('gesturechange', (e) => e.preventDefault(), { passive: false });
@@ -520,7 +566,98 @@
       chatBox.scrollTop = chatBox.scrollHeight;
     }
 
-    function addMessage(text, sender) {
+    function showLongPressMenu(msgObj) {
+      if (!msgObj || msgObj.unsent) return;
+      selectedMsgForMenu = msgObj;
+      longPressPreview.textContent = `${msgObj.sender === 'me' ? 'Ikaw' : 'Kausap'}: "${msgObj.text}"`;
+      actionUnsendBtn.style.display = msgObj.sender === 'me' ? 'inline-block' : 'none';
+      longPressBar.classList.add('show');
+    }
+
+    function hideLongPressMenu() {
+      selectedMsgForMenu = null;
+      longPressBar.classList.remove('show');
+    }
+
+    function setActiveReply(msgObj) {
+      if (!msgObj || msgObj.unsent) return;
+      activeReplyTarget = {
+        id: msgObj.id,
+        senderLabel: msgObj.sender === 'me' ? 'Ikaw' : 'Kausap',
+        text: msgObj.text
+      };
+      replyBannerText.textContent = `Reply kay ${activeReplyTarget.senderLabel}: "${activeReplyTarget.text}"`;
+      replyBanner.classList.add('show');
+      messageInput.focus();
+    }
+
+    function clearActiveReply() {
+      activeReplyTarget = null;
+      replyBanner.classList.remove('show');
+    }
+
+    function triggerReplyFromMenu() {
+      if (!selectedMsgForMenu) return;
+      const target = selectedMsgForMenu;
+      hideLongPressMenu();
+      setActiveReply(target);
+    }
+
+    function applyUnsendToMessage(msgId, byLabel) {
+      const entry = messagesMap.get(msgId);
+      if (!entry) return;
+      entry.unsent = true;
+      entry.text = '';
+      entry.bubbleEl.classList.add('unsent');
+      entry.bubbleEl.innerHTML = '';
+      const unsentSpan = document.createElement('span');
+      unsentSpan.textContent = `Na-unsend ni ${byLabel} ang mensahe`;
+      entry.bubbleEl.appendChild(unsentSpan);
+      if (selectedMsgForMenu && selectedMsgForMenu.id === msgId) {
+        hideLongPressMenu();
+      }
+      if (activeReplyTarget && activeReplyTarget.id === msgId) {
+        clearActiveReply();
+      }
+    }
+
+    function triggerUnsendFromMenu() {
+      if (!selectedMsgForMenu || selectedMsgForMenu.sender !== 'me') return;
+      const targetId = selectedMsgForMenu.id;
+      hideLongPressMenu();
+      applyUnsendToMessage(targetId, 'Ikaw');
+      if (dataChannel && dataChannel.readyState === 'open') {
+        dataChannel.send(JSON.stringify({ kind: 'unsend', id: targetId }));
+      }
+    }
+
+    function attachLongPress(bubbleEl, msgObj) {
+      let pressTimer = null;
+      const startPress = () => {
+        if (msgObj.unsent) return;
+        clearTimeout(pressTimer);
+        pressTimer = setTimeout(() => {
+          showLongPressMenu(msgObj);
+        }, 500);
+      };
+      const cancelPress = () => {
+        clearTimeout(pressTimer);
+      };
+
+      bubbleEl.addEventListener('touchstart', startPress, { passive: true });
+      bubbleEl.addEventListener('touchend', cancelPress);
+      bubbleEl.addEventListener('touchmove', cancelPress);
+      bubbleEl.addEventListener('mousedown', startPress);
+      bubbleEl.addEventListener('mouseup', cancelPress);
+      bubbleEl.addEventListener('mouseleave', cancelPress);
+      bubbleEl.addEventListener('contextmenu', (e) => {
+        e.preventDefault();
+        if (!msgObj.unsent) showLongPressMenu(msgObj);
+      });
+    }
+
+    function addMessage({ id, text, sender, replyTo = null }) {
+      const msgId = id || ('msg-' + Date.now() + '-' + Math.random().toString(36).substring(2, 7));
       const wrapper = document.createElement('div');
       wrapper.className = `message-wrapper ${sender}`;
 
@@ -530,12 +667,35 @@
 
       const div = document.createElement('div');
       div.className = `message ${sender}`;
-      div.textContent = text;
+
+      if (replyTo && replyTo.text) {
+        const quote = document.createElement('div');
+        quote.className = 'quoted-preview';
+        quote.textContent = `${replyTo.senderLabel || 'Message'}: "${replyTo.text}"`;
+        div.appendChild(quote);
+      }
+
+      const textEl = document.createElement('div');
+      textEl.textContent = text;
+      div.appendChild(textEl);
+
+      const record = {
+        id: msgId,
+        text,
+        sender,
+        replyTo,
+        unsent: false,
+        bubbleEl: div,
+        textEl
+      };
+      messagesMap.set(msgId, record);
+      attachLongPress(div, record);
 
       wrapper.appendChild(tag);
       wrapper.appendChild(div);
       chatBox.appendChild(wrapper);
       chatBox.scrollTop = chatBox.scrollHeight;
+      return record;
     }
 
     function renderOnlineUsers(users) {
@@ -797,12 +957,38 @@
       };
 
       dataChannel.onmessage = (event) => {
-        addMessage(event.data, 'peer');
+        try {
+          const payload = JSON.parse(event.data);
+          if (payload && payload.kind === 'chat') {
+            const incomingReply = payload.replyTo
+              ? {
+                  id: payload.replyTo.id,
+                  senderLabel: payload.replyTo.senderLabel === 'Ikaw' ? 'Kausap' : 'Ikaw',
+                  text: payload.replyTo.text
+                }
+              : null;
+            addMessage({
+              id: payload.id,
+              text: payload.text,
+              sender: 'peer',
+              replyTo: incomingReply
+            });
+            return;
+          }
+          if (payload && payload.kind === 'unsend' && payload.id) {
+            applyUnsendToMessage(payload.id, 'Kausap');
+            return;
+          }
+        } catch (_) {}
+
+        addMessage({ text: String(event.data), sender: 'peer' });
       };
 
       dataChannel.onclose = () => {
         setChatEnabled(false);
         cleanupCall();
+        hideLongPressMenu();
+        clearActiveReply();
         setBadge('ready', 'Ready');
         addSystemMessage('Naputol ang koneksyon sa kausap.');
       };
@@ -832,9 +1018,26 @@
     function sendMessage() {
       const text = messageInput.value.trim();
       if (!text || !dataChannel || dataChannel.readyState !== 'open') return;
-      dataChannel.send(text);
-      addMessage(text, 'me');
+
+      const msgId = 'msg-' + Date.now() + '-' + Math.random().toString(36).substring(2, 7);
+      const replyPayload = activeReplyTarget ? { ...activeReplyTarget } : null;
+
+      addMessage({
+        id: msgId,
+        text,
+        sender: 'me',
+        replyTo: replyPayload
+      });
+
+      dataChannel.send(JSON.stringify({
+        kind: 'chat',
+        id: msgId,
+        text,
+        replyTo: replyPayload
+      }));
+
       messageInput.value = '';
+      clearActiveReply();
     }
 
     function handleKeyPress(e) {
