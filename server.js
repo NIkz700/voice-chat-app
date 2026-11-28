@@ -1,32 +1,30 @@
 const path = require('path');
+const http = require('http');
 const express = require('express');
-const { ExpressPeerServer } = require('peer');
+const { Server } = require('socket.io');
 
 const app = express();
+const server = http.createServer(app);
+const io = new Server(server, {
+  cors: { origin: '*' }
+});
+
 const port = process.env.PORT || 10000;
 
 app.use(express.static(path.join(__dirname, 'public')));
 
-const server = app.listen(port, '0.0.0.0', () => {
+io.on('connection', (socket) => {
+  console.log('User connected:', socket.id);
+
+  socket.on('signal', ({ to, data }) => {
+    io.to(to).emit('signal', { from: socket.id, data });
+  });
+
+  socket.on('disconnect', () => {
+    console.log('User disconnected:', socket.id);
+  });
+});
+
+server.listen(port, '0.0.0.0', () => {
   console.log(`Server listening on port ${port}`);
-});
-
-const peerServer = ExpressPeerServer(server, {
-  path: '/myapp',
-  allow_discovery: true,
-  proxied: true
-});
-
-app.use('/myapp', peerServer);
-
-peerServer.on('connection', (client) => {
-  console.log('Client connected:', client.getId());
-});
-
-peerServer.on('disconnect', (client) => {
-  console.log('Client disconnected:', client.getId());
-});
-
-peerServer.on('error', (err) => {
-  console.error('PeerServer error:', err);
 });
