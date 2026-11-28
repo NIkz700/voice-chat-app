@@ -260,7 +260,7 @@
     </div>
 
     <div class="chat-box" id="chatBox">
-      <div class="message system">Nagkokonekta sa Render signaling server (kung naka-sleep, hintayin ng 30–50s)...</div>
+      <div class="message system">Nagkokonekta sa Render server (kung naka-sleep, hintayin ng hanggang ~50s)...</div>
     </div>
 
     <div class="chat-input-area">
@@ -272,8 +272,7 @@
   <audio id="remoteAudio" autoplay playsinline></audio>
 
   <script>
-    // PALITAN ITO ng sarili mong Render hostname (walang https:// at walang slash sa dulo)
-    const RENDER_HOST = 'your-render-app.onrender.com';
+    const RENDER_HOST = 'app-uvrc.onrender.com';
 
     let peer = null;
     let dataConn = null;
@@ -298,13 +297,6 @@
     }
 
     function initPeer() {
-      if (RENDER_HOST.includes('your-render-app')) {
-        myIdEl.textContent = 'Set RENDER_HOST first';
-        setBadgeState('', 'Config Needed');
-        addSystemMessage('Palitan muna ang RENDER_HOST sa code ng sarili mong Render URL.');
-        return;
-      }
-
       if (peer) {
         try { peer.destroy(); } catch (_) {}
       }
@@ -317,6 +309,12 @@
         port: 443,
         path: '/myapp',
         secure: true,
+        config: {
+          iceServers: [
+            { urls: 'stun:stun.l.google.com:19302' },
+            { urls: 'stun:stun1.l.google.com:19302' }
+          ]
+        },
         debug: 1
       });
 
@@ -459,7 +457,9 @@
 
       call.on('stream', (remoteStream) => {
         remoteAudio.srcObject = remoteStream;
-        remoteAudio.play().catch(() => {});
+        remoteAudio.play().catch(() => {
+          addSystemMessage('I-tap ang screen kung naka-mute ang audio playback ng browser.');
+        });
         addSystemMessage('🎙️ Voice call active!');
       });
 
@@ -521,7 +521,7 @@
 
     function copyId() {
       const idText = myIdEl.textContent;
-      if (!idText || idText === 'Connecting...' || idText === 'Set RENDER_HOST first') return;
+      if (!idText || idText === 'Connecting...') return;
       navigator.clipboard.writeText(idText);
       addSystemMessage('Copied ID: ' + idText);
     }
