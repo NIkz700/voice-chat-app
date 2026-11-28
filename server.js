@@ -10,19 +10,11 @@ const io = new Server(server, {
 });
 
 const port = process.env.PORT || 10000;
-const onlinePeers = new Map(); // socket.id -> { id, name }
+const onlinePeers = new Map(); // socket.id -> peerId
 
 function broadcastOnlineUsers() {
-  const uniqueMap = new Map();
-  for (const entry of onlinePeers.values()) {
-    if (entry && entry.id) {
-      uniqueMap.set(entry.id, {
-        id: entry.id,
-        name: entry.name || entry.id
-      });
-    }
-  }
-  io.emit('online-users', Array.from(uniqueMap.values()));
+  const uniqueIds = [...new Set(onlinePeers.values())];
+  io.emit('online-users', uniqueIds);
 }
 
 app.use(express.static(path.join(__dirname, 'public')));
@@ -30,16 +22,10 @@ app.use(express.static(path.join(__dirname, 'public')));
 io.on('connection', (socket) => {
   console.log('User connected:', socket.id);
 
-  socket.on('register', (payload) => {
-    const peerId = typeof payload === 'string' ? payload : payload?.id;
-    const displayName =
-      typeof payload === 'object' && payload?.name && String(payload.name).trim()
-        ? String(payload.name).trim()
-        : peerId;
-
+  socket.on('register', (peerId) => {
     if (peerId) {
       socket.join(peerId);
-      onlinePeers.set(socket.id, { id: peerId, name: displayName });
+      onlinePeers.set(socket.id, peerId);
       broadcastOnlineUsers();
     }
   });
