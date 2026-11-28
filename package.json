@@ -1,7 +1,7 @@
 {
-  "name": "peerjs-signaling-server",
+  "name": "p2p-voice-chat-render",
   "version": "1.0.0",
-  "description": "PeerJS signaling server for P2P voice and chat",
+  "description": "PeerJS signaling server and web interface on Render",
   "main": "server.js",
   "scripts": {
     "start": "node server.js"
