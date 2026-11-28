@@ -542,6 +542,7 @@
     let pendingCallOffer = null;
     let pendingCallerFrom = null;
     let latestOnlineUsers = [];
+    let wakeLockSentinel = null;
 
     const messagesMap = new Map();
     let selectedMsgForMenu = null;
@@ -582,6 +583,78 @@
       }
       lastTouchEnd = now;
     }, { passive: false });
+
+    async function requestCallWakeLock() {
+      if (!('wakeLock' in navigator) || !navigator.wakeLock?.request) return;
+      try {
+        if (!wakeLockSentinel) {
+          wakeLockSentinel = await navigator.wakeLock.request('screen');
+          wakeLockSentinel.addEventListener?.('release', () => {
+            wakeLockSentinel = null;
+          });
+        }
+      } catch (_) {}
+    }
+
+    async function releaseCallWakeLock() {
+      if (wakeLockSentinel) {
+        try {
+          await wakeLockSentinel.release();
+        } catch (_) {}
+        wakeLockSentinel = null;
+      }
+    }
+
+    async function recoverMicWhenVisible() {
+      if (!inCall || callEndedByUser) return;
+      await requestCallWakeLock();
+
+      let tracksEnded = !localStream || localStream.getAudioTracks().length === 0;
+      if (!tracksEnded) {
+        tracksEnded = localStream.getAudioTracks().some(t => t.readyState === 'ended');
+      }
+
+      if (tracksEnded && navigator.mediaDevices?.getUserMedia && pc) {
+        try {
+          const freshStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+          const newTrack = freshStream.getAudioTracks()[0];
+          if (newTrack) {
+            newTrack.enabled = !isMuted;
+            const audioSender = pc.getSenders().find(s => s.track && s.track.kind === 'audio');
+            if (audioSender && typeof audioSender.replaceTrack === 'function') {
+              await audioSender.replaceTrack(newTrack);
+            } else {
+              pc.addTrack(newTrack, freshStream);
+            }
+            localStream = freshStream;
+            addSystemMessage('Microphone re-initialized upon returning to app.');
+          }
+        } catch (_) {}
+      } else if (localStream) {
+        localStream.getAudioTracks().forEach(t => {
+          if (t.readyState === 'live') {
+            t.enabled = !isMuted;
+          }
+        });
+      }
+
+      if (remoteAudio.srcObject) {
+        remoteAudio.play().catch(() => {});
+      }
+      syncCallButtons();
+    }
+
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') {
+        recoverMicWhenVisible();
+      } else if (inCall && !isMuted && localStream) {
+        localStream.getAudioTracks().forEach(t => {
+          if (t.readyState === 'live') {
+            t.enabled = true;
+          }
+        });
+      }
+    });
 
     function getPersistentId(forceNew = false) {
       let id = localStorage.getItem(STORAGE_ID_KEY);
@@ -1044,6 +1117,7 @@
             await pc.setRemoteDescription(new RTCSessionDescription(data.answer));
           }
           inCall = true;
+          await requestCallWakeLock();
           syncCallButtons();
           addSystemMessage('🎙️ Voice call answered!');
           return;
@@ -1104,6 +1178,7 @@
           addSystemMessage('Tap the screen if audio playback is muted.');
         });
         inCall = true;
+        await requestCallWakeLock();
         addSystemMessage('🎙️ Voice call active!');
         syncCallButtons();
       };
@@ -1258,6 +1333,7 @@
         const offer = await pc.createOffer();
         await pc.setLocalDescription(offer);
         inCall = true;
+        await requestCallWakeLock();
         syncCallButtons();
         socket.emit('signal', { to: remoteId, data: { type: 'call-offer', offer: pc.localDescription } });
         addSystemMessage('Calling ' + findPeerLabel(remoteId) + '...');
@@ -1292,6 +1368,7 @@
           socket.emit('signal', { to: callerId, data: { type: 'call-answer', answer: pc.localDescription } });
         }
         inCall = true;
+        await requestCallWakeLock();
         syncCallButtons();
         addSystemMessage('Answered voice call from ' + findPeerLabel(callerId) + '.');
       } catch (_) {
@@ -1327,6 +1404,7 @@
 
     function cleanupCall() {
       hideIncomingCallModal();
+      releaseCallWakeLock();
       inCall = false;
       isMuted = false;
 
