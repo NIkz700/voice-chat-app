@@ -7,95 +7,253 @@
   <script src="/socket.io/socket.io.js"></script>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
-    body { background-color: #0f172a; color: #f8fafc; display: flex; justify-content: center; align-items: center; min-height: 100vh; padding: 16px; }
-    .app-container { position: relative; background-color: #1e293b; width: 100%; max-width: 480px; border-radius: 16px; box-shadow: 0 10px 25px rgba(0, 0, 0, 0.5); overflow: hidden; display: flex; flex-direction: column; height: 85vh; max-height: 700px; }
-    .marquee-bar { background-color: #0f172a; color: #38bdf8; border-bottom: 1px solid #334155; padding: 6px 0; overflow: hidden; white-space: nowrap; font-size: 0.78rem; font-weight: 500; }
+    body {
+      background: radial-gradient(circle at top left, #1e1b4b 0%, #090d16 55%, #042f2e 100%);
+      color: #f8fafc;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      min-height: 100vh;
+      padding: 16px;
+    }
+    .app-container {
+      position: relative;
+      background: linear-gradient(180deg, #172036 0%, #111827 100%);
+      width: 100%;
+      max-width: 480px;
+      border-radius: 18px;
+      border: 1px solid rgba(56, 189, 248, 0.25);
+      box-shadow: 0 18px 45px rgba(0, 0, 0, 0.65), 0 0 28px rgba(14, 165, 233, 0.14);
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      height: 85vh;
+      max-height: 700px;
+    }
+    .marquee-bar {
+      background: linear-gradient(90deg, #0284c7, #7c3aed, #0d9488);
+      color: #ffffff;
+      padding: 7px 0;
+      overflow: hidden;
+      white-space: nowrap;
+      font-size: 0.78rem;
+      font-weight: 600;
+      letter-spacing: 0.2px;
+    }
     .marquee-track { display: inline-block; padding-left: 100%; animation: runningText 18s linear infinite; }
     @keyframes runningText {
       0% { transform: translateX(0); }
       100% { transform: translateX(-100%); }
     }
-    .header { background-color: #334155; padding: 16px 20px; display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #475569; gap: 8px; }
-    .header h1 { font-size: 1.05rem; font-weight: 600; }
-    .status-badge { font-size: 0.75rem; padding: 4px 10px; border-radius: 999px; background-color: #f59e0b; color: #0f172a; font-weight: 600; flex-shrink: 0; }
-    .status-badge.ready { background-color: #38bdf8; color: #0f172a; }
-    .status-badge.connected { background-color: #22c55e; color: white; }
-    .connection-panel { padding: 16px 20px; background-color: #1e293b; border-bottom: 1px solid #334155; display: flex; flex-direction: column; gap: 10px; }
-    .id-box { display: flex; justify-content: space-between; align-items: center; background-color: #0f172a; padding: 10px 12px; border-radius: 8px; font-size: 0.85rem; gap: 8px; }
-    .id-box span { color: #38bdf8; font-family: monospace; word-break: break-all; }
+    .header {
+      background: linear-gradient(135deg, #1e293b 0%, #2e1065 100%);
+      padding: 16px 20px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      border-bottom: 1px solid rgba(148, 163, 184, 0.2);
+      gap: 8px;
+    }
+    .header h1 {
+      font-size: 1.05rem;
+      font-weight: 700;
+      background: linear-gradient(90deg, #67e8f9, #f0abfc, #fde047);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+    .status-badge {
+      font-size: 0.75rem;
+      padding: 4px 11px;
+      border-radius: 999px;
+      background: linear-gradient(135deg, #f59e0b, #ea580c);
+      color: #ffffff;
+      font-weight: 700;
+      flex-shrink: 0;
+      box-shadow: 0 2px 10px rgba(245, 158, 11, 0.35);
+    }
+    .status-badge.ready {
+      background: linear-gradient(135deg, #06b6d4, #3b82f6);
+      color: #ffffff;
+      box-shadow: 0 2px 10px rgba(6, 182, 212, 0.4);
+    }
+    .status-badge.connected {
+      background: linear-gradient(135deg, #10b981, #059669);
+      color: #ffffff;
+      box-shadow: 0 2px 12px rgba(16, 185, 129, 0.45);
+    }
+    .connection-panel {
+      padding: 15px 20px;
+      background-color: rgba(15, 23, 42, 0.65);
+      border-bottom: 1px solid rgba(148, 163, 184, 0.16);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .id-box {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      background-color: #090e1a;
+      border: 1px solid rgba(56, 189, 248, 0.25);
+      padding: 10px 12px;
+      border-radius: 10px;
+      font-size: 0.85rem;
+      gap: 8px;
+    }
+    .id-box span {
+      color: #22d3ee;
+      font-family: monospace;
+      font-weight: 600;
+      word-break: break-all;
+    }
     .id-actions { display: flex; gap: 6px; flex-shrink: 0; }
-    button { cursor: pointer; border: none; border-radius: 8px; padding: 8px 12px; font-weight: 600; font-size: 0.82rem; transition: opacity 0.2s; }
-    button:hover { opacity: 0.9; }
-    button:disabled { opacity: 0.4; cursor: not-allowed; }
-    .btn-copy { background-color: #334155; color: #f8fafc; }
-    .btn-reset { background-color: #475569; color: #f8fafc; }
+    button {
+      cursor: pointer;
+      border: none;
+      border-radius: 9px;
+      padding: 8px 11px;
+      font-weight: 700;
+      font-size: 0.79rem;
+      transition: transform 0.12s ease, opacity 0.2s ease, filter 0.2s ease;
+    }
+    button:active:not(:disabled) { transform: scale(0.97); }
+    button:hover:not(:disabled) { filter: brightness(1.08); }
+    button:disabled { opacity: 0.38; cursor: not-allowed; }
+    .btn-copy {
+      background: linear-gradient(135deg, #0ea5e9, #2563eb);
+      color: #ffffff;
+    }
+    .btn-reset {
+      background: linear-gradient(135deg, #8b5cf6, #6d28d9);
+      color: #ffffff;
+    }
     .connect-row { display: flex; gap: 8px; }
-    input[type="text"] { flex: 1; background-color: #0f172a; border: 1px solid #334155; color: #f8fafc; padding: 10px 12px; border-radius: 8px; outline: none; font-size: 0.85rem; }
-    input[type="text"]:focus { border-color: #38bdf8; }
-    .btn-primary { background-color: #3b82f6; color: white; }
-    .call-controls { display: flex; gap: 8px; padding: 10px 20px; background-color: #0f172a; justify-content: center; border-bottom: 1px solid #334155; }
-    .btn-call { background-color: #22c55e; color: white; flex: 1; }
-    .btn-mute { background-color: #f59e0b; color: white; flex: 1; }
-    .btn-hangup { background-color: #ef4444; color: white; flex: 1; }
-    .chat-box { flex: 1; padding: 16px 20px; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; }
-    .message { max-width: 80%; padding: 10px 14px; border-radius: 12px; font-size: 0.9rem; line-height: 1.4; word-wrap: break-word; }
-    .message.me { background-color: #3b82f6; color: white; align-self: flex-end; border-bottom-right-radius: 2px; }
-    .message.peer { background-color: #334155; color: #f8fafc; align-self: flex-start; border-bottom-left-radius: 2px; }
-    .message.system { background-color: transparent; color: #94a3b8; font-size: 0.78rem; align-self: center; text-align: center; padding: 4px; }
-    .chat-input-area { padding: 14px 20px; background-color: #1e293b; border-top: 1px solid #334155; display: flex; gap: 8px; }
+    input[type="text"] {
+      flex: 1;
+      background-color: #090e1a;
+      border: 1px solid rgba(148, 163, 184, 0.3);
+      color: #f8fafc;
+      padding: 10px 12px;
+      border-radius: 10px;
+      outline: none;
+      font-size: 0.85rem;
+    }
+    input[type="text"]:focus {
+      border-color: #22d3ee;
+      box-shadow: 0 0 0 2px rgba(34, 211, 238, 0.2);
+    }
+    .btn-primary {
+      background: linear-gradient(135deg, #3b82f6, #6366f1);
+      color: white;
+      box-shadow: 0 4px 12px rgba(59, 130, 246, 0.3);
+    }
+    .call-controls {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 7px;
+      padding: 10px 16px;
+      background: linear-gradient(90deg, #090e1a, #131c31);
+      border-bottom: 1px solid rgba(148, 163, 184, 0.18);
+    }
+    .btn-call {
+      background: linear-gradient(135deg, #22c55e, #15803d);
+      color: white;
+      box-shadow: 0 3px 10px rgba(34, 197, 94, 0.3);
+    }
+    .btn-mute {
+      background: linear-gradient(135deg, #f59e0b, #d97706);
+      color: white;
+      box-shadow: 0 3px 10px rgba(245, 158, 11, 0.28);
+    }
+    .btn-speaker {
+      background: linear-gradient(135deg, #06b6d4, #0284c7);
+      color: white;
+      box-shadow: 0 3px 10px rgba(6, 182, 212, 0.32);
+    }
+    .btn-speaker.loud-active {
+      background: linear-gradient(135deg, #a855f7, #ec4899);
+      box-shadow: 0 0 14px rgba(236, 72, 153, 0.45);
+    }
+    .btn-hangup {
+      background: linear-gradient(135deg, #ef4444, #be123c);
+      color: white;
+      box-shadow: 0 3px 10px rgba(239, 68, 68, 0.3);
+    }
+    .chat-box {
+      flex: 1;
+      padding: 16px 20px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      background: radial-gradient(circle at bottom right, rgba(139, 92, 246, 0.08), transparent 60%);
+    }
+    .message {
+      max-width: 80%;
+      padding: 10px 14px;
+      border-radius: 14px;
+      font-size: 0.9rem;
+      line-height: 1.4;
+      word-wrap: break-word;
+    }
+    .message.me {
+      background: linear-gradient(135deg, #0ea5e9, #6366f1);
+      color: white;
+      align-self: flex-end;
+      border-bottom-right-radius: 3px;
+      box-shadow: 0 4px 12px rgba(99, 102, 241, 0.28);
+    }
+    .message.peer {
+      background: linear-gradient(135deg, #1e293b, #312e81);
+      color: #f8fafc;
+      align-self: flex-start;
+      border-bottom-left-radius: 3px;
+      border: 1px solid rgba(167, 139, 250, 0.25);
+    }
+    .message.system {
+      background-color: transparent;
+      color: #94a3b8;
+      font-size: 0.78rem;
+      align-self: center;
+      text-align: center;
+      padding: 4px;
+    }
+    .chat-input-area {
+      padding: 14px 20px;
+      background-color: rgba(15, 23, 42, 0.85);
+      border-top: 1px solid rgba(148, 163, 184, 0.18);
+      display: flex;
+      gap: 8px;
+    }
 
     /* Incoming Call Pop-up */
     .call-modal-backdrop {
       display: none;
       position: absolute;
       inset: 0;
-      background-color: rgba(2, 6, 23, 0.8);
+      background-color: rgba(2, 6, 23, 0.82);
+      backdrop-filter: blur(4px);
       z-index: 50;
       justify-content: center;
       align-items: center;
       padding: 20px;
     }
-    .call-modal-backdrop.show {
-      display: flex;
-    }
+    .call-modal-backdrop.show { display: flex; }
     .call-modal {
-      background-color: #1e293b;
-      border: 1px solid #475569;
-      border-radius: 16px;
+      background: linear-gradient(160deg, #1e293b, #2e1065);
+      border: 1px solid rgba(103, 232, 249, 0.4);
+      border-radius: 18px;
       padding: 22px;
       width: 100%;
       max-width: 340px;
       text-align: center;
-      box-shadow: 0 12px 30px rgba(0, 0, 0, 0.65);
+      box-shadow: 0 14px 36px rgba(0, 0, 0, 0.7);
     }
-    .call-modal h2 {
-      font-size: 1.05rem;
-      margin-bottom: 8px;
-      color: #f8fafc;
-    }
-    .call-modal p {
-      font-size: 0.84rem;
-      color: #cbd5e1;
-      margin-bottom: 18px;
-      word-break: break-all;
-    }
-    .call-modal-actions {
-      display: flex;
-      gap: 10px;
-      justify-content: center;
-    }
-    .btn-answer {
-      background-color: #22c55e;
-      color: white;
-      flex: 1;
-      padding: 10px 14px;
-    }
-    .btn-decline {
-      background-color: #ef4444;
-      color: white;
-      flex: 1;
-      padding: 10px 14px;
-    }
+    .call-modal h2 { font-size: 1.08rem; margin-bottom: 8px; color: #67e8f9; }
+    .call-modal p { font-size: 0.85rem; color: #e2e8f0; margin-bottom: 18px; word-break: break-all; }
+    .call-modal-actions { display: flex; gap: 10px; justify-content: center; }
+    .btn-answer { background: linear-gradient(135deg, #22c55e, #15803d); color: white; flex: 1; padding: 10px 14px; }
+    .btn-decline { background: linear-gradient(135deg, #ef4444, #be123c); color: white; flex: 1; padding: 10px 14px; }
   </style>
 </head>
 <body>
@@ -126,9 +284,10 @@
     </div>
 
     <div class="call-controls">
-      <button type="button" class="btn-call" id="callBtn" onclick="startVoiceCall()" disabled>📞 Voice Call</button>
+      <button type="button" class="btn-call" id="callBtn" onclick="startVoiceCall()" disabled>📞 Call</button>
       <button type="button" class="btn-mute" id="muteBtn" onclick="toggleMute()" disabled>🎤 Mute</button>
-      <button type="button" class="btn-hangup" id="hangupBtn" onclick="endCall()" disabled>📴 End Call</button>
+      <button type="button" class="btn-speaker loud-active" id="speakerBtn" onclick="toggleSpeaker()">🔊 Speaker</button>
+      <button type="button" class="btn-hangup" id="hangupBtn" onclick="endCall()" disabled>📴 End</button>
     </div>
 
     <div class="chat-box" id="chatBox">
@@ -171,6 +330,7 @@
     let localStream = null;
     let audioSenders = [];
     let isMuted = false;
+    let isSpeakerOn = true;
     let inCall = false;
     let pendingCallOffer = null;
     let pendingCallerFrom = null;
@@ -182,6 +342,7 @@
     const sendBtn = document.getElementById('sendBtn');
     const callBtn = document.getElementById('callBtn');
     const muteBtn = document.getElementById('muteBtn');
+    const speakerBtn = document.getElementById('speakerBtn');
     const hangupBtn = document.getElementById('hangupBtn');
     const remoteAudio = document.getElementById('remoteAudio');
     const incomingCallModal = document.getElementById('incomingCallModal');
@@ -233,6 +394,53 @@
       callBtn.disabled = !chatOpen || inCall;
       muteBtn.disabled = !inCall || !localStream;
       hangupBtn.disabled = !inCall;
+    }
+
+    async function applySpeakerMode() {
+      remoteAudio.volume = isSpeakerOn ? 1.0 : 0.35;
+      if (isSpeakerOn) {
+        speakerBtn.classList.add('loud-active');
+        speakerBtn.textContent = '🔊 Speaker';
+      } else {
+        speakerBtn.classList.remove('loud-active');
+        speakerBtn.textContent = '🔈 Earpiece';
+      }
+
+      if (typeof remoteAudio.setSinkId === 'function' && navigator.mediaDevices?.enumerateDevices) {
+        try {
+          const devices = await navigator.mediaDevices.enumerateDevices();
+          const outputs = devices.filter(d => d.kind === 'audiooutput');
+          if (outputs.length > 0) {
+            const target = isSpeakerOn
+              ? outputs.find(d => /speaker|loud|hands-?free/i.test(d.label)) || outputs[0]
+              : outputs.find(d => /earpiece|receiver|headset|default/i.test(d.label)) || outputs[0];
+            if (target && target.deviceId) {
+              await remoteAudio.setSinkId(target.deviceId);
+            }
+          }
+        } catch (_) {}
+      }
+    }
+
+    async function toggleSpeaker() {
+      isSpeakerOn = !isSpeakerOn;
+      await applySpeakerMode();
+      if (remoteAudio.srcObject) {
+        remoteAudio.play().catch(() => {});
+      }
+      addSystemMessage(isSpeakerOn ? 'Naka-on na ang Loudspeaker.' : 'Naka-switch sa Earpiece / normal audio.');
+    }
+
+    async function promptMediaOnLoad() {
+      await applySpeakerMode();
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return;
+      try {
+        const tempStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+        tempStream.getTracks().forEach(t => t.stop());
+        addSystemMessage('Na-allow ang microphone at handa ang speaker audio.');
+      } catch (_) {
+        addSystemMessage('I-allow ang mic permission sa browser para makapag-voice call.');
+      }
     }
 
     function initSocket(forceNew = false) {
@@ -318,8 +526,9 @@
         }
       };
 
-      pc.ontrack = (event) => {
+      pc.ontrack = async (event) => {
         remoteAudio.srcObject = event.streams[0];
+        await applySpeakerMode();
         remoteAudio.play().catch(() => {
           addSystemMessage('I-tap ang screen kung naka-mute ang audio playback.');
         });
@@ -507,6 +716,7 @@
     }
 
     initSocket(false);
+    promptMediaOnLoad();
   </script>
 </body>
 </html>
