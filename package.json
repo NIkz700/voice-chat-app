@@ -1,13 +1,12 @@
 {
-  "name": "p2p-voice-chat-render",
+  "name": "p2p-voice-chat-webrtc",
   "version": "1.0.0",
-  "description": "PeerJS signaling server and web interface on Render",
   "main": "server.js",
   "scripts": {
     "start": "node server.js"
   },
   "dependencies": {
     "express": "^4.19.2",
-    "peer": "^1.0.2"
+    "socket.io": "^4.7.5"
   }
 }
