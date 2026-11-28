@@ -353,7 +353,8 @@
           scheduleReconnect();
           return;
         }
-        addSystemMessage('Error: ' + err.message);
+        const detail = err.message || err.type || 'Connection/WebSocket error';
+        addSystemMessage('Error: ' + detail);
       });
 
       peer.on('connection', (conn) => {
@@ -431,7 +432,8 @@
       });
 
       dataConn.on('error', (err) => {
-        addSystemMessage('Connection error: ' + err.message);
+        const detail = err.message || err.type || 'Connection error';
+        addSystemMessage('Connection error: ' + detail);
       });
     }
 
@@ -481,7 +483,8 @@
 
       call.on('error', (err) => {
         cleanupCall();
-        addSystemMessage('Call error: ' + err.message);
+        const detail = err.message || err.type || 'Call error';
+        addSystemMessage('Call error: ' + detail);
       });
     }
 
