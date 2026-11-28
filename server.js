@@ -34,6 +34,12 @@ io.on('connection', (socket) => {
     io.to(to).emit('signal', { from: socket.id, data });
   });
 
+  socket.on('relay-chat', ({ to, payload }) => {
+    if (to && payload) {
+      io.to(to).emit('relay-chat', { from: socket.id, payload });
+    }
+  });
+
   socket.on('disconnect', () => {
     console.log('User disconnected:', socket.id);
     onlinePeers.delete(socket.id);
