@@ -168,6 +168,11 @@
       color: white;
       flex-shrink: 0;
     }
+    .btn-disconnect {
+      background: linear-gradient(135deg, #ef4444, #be123c);
+      color: white;
+      flex-shrink: 0;
+    }
 
     /* Online Users Section */
     .online-panel {
@@ -437,6 +442,7 @@
       <div class="connect-row">
         <input type="text" id="remoteIdInput" placeholder="Paste friend's ID here..." />
         <button type="button" class="btn-primary" id="connectBtn" onclick="connectToPeer()">Connect</button>
+        <button type="button" class="btn-disconnect" id="disconnectBtn" onclick="disconnectFromPeer()" disabled>Disconnect</button>
       </div>
     </div>
 
@@ -488,7 +494,7 @@
     <div class="call-modal-backdrop" id="incomingCallModal">
       <div class="call-modal">
         <h2>📞 Incoming Voice Call</h2>
-        <p id="incomingCallerText">Someone is calling you...</p>
+        <p id="incomingCallerText">Someone is calling you. Do you want to answer?</p>
         <div class="call-modal-actions">
           <button type="button" class="btn-answer" id="answerCallBtn" onclick="answerIncomingCall()">Answer</button>
           <button type="button" class="btn-decline" id="declineCallBtn" onclick="declineIncomingCall()">Decline</button>
@@ -547,6 +553,7 @@
     const onlineListEl = document.getElementById('onlineList');
     const onlineCountEl = document.getElementById('onlineCount');
     const remoteIdInput = document.getElementById('remoteIdInput');
+    const disconnectBtn = document.getElementById('disconnectBtn');
     const chatBox = document.getElementById('chatBox');
     const messageInput = document.getElementById('messageInput');
     const sendBtn = document.getElementById('sendBtn');
@@ -1131,7 +1138,40 @@
     function setChatEnabled(enabled) {
       messageInput.disabled = !enabled;
       sendBtn.disabled = !enabled;
+      disconnectBtn.disabled = !enabled && !remoteId && !relayChatActive;
       syncCallButtons();
+    }
+
+    function disconnectFromPeer() {
+      if (inCall) {
+        endCall();
+      } else {
+        cleanupCall();
+      }
+
+      if (dataChannel) {
+        try { dataChannel.close(); } catch (_) {}
+        dataChannel = null;
+      }
+
+      if (pc) {
+        try { pc.close(); } catch (_) {}
+        pc = null;
+      }
+
+      remoteId = null;
+      relayChatActive = false;
+      hideLongPressMenu();
+      clearActiveReply();
+      setChatEnabled(false);
+
+      if (socket && socket.connected) {
+        setBadge('ready', 'Ready');
+      } else {
+        setBadge('', 'Connecting');
+      }
+
+      addSystemMessage('Disconnected from peer.');
     }
 
     async function connectToPeer() {
