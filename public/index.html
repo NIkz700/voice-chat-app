@@ -3,15 +3,21 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>P2P Voice & Chat</title>
+  <title>P2P Voice & Chat By Jay Sedan</title>
   <script src="/socket.io/socket.io.js"></script>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
     body { background-color: #0f172a; color: #f8fafc; display: flex; justify-content: center; align-items: center; min-height: 100vh; padding: 16px; }
     .app-container { background-color: #1e293b; width: 100%; max-width: 480px; border-radius: 16px; box-shadow: 0 10px 25px rgba(0, 0, 0, 0.5); overflow: hidden; display: flex; flex-direction: column; height: 85vh; max-height: 700px; }
-    .header { background-color: #334155; padding: 16px 20px; display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #475569; }
-    .header h1 { font-size: 1.1rem; font-weight: 600; }
-    .status-badge { font-size: 0.75rem; padding: 4px 10px; border-radius: 999px; background-color: #f59e0b; color: #0f172a; font-weight: 600; }
+    .marquee-bar { background-color: #0f172a; color: #38bdf8; border-bottom: 1px solid #334155; padding: 6px 0; overflow: hidden; white-space: nowrap; font-size: 0.78rem; font-weight: 500; }
+    .marquee-track { display: inline-block; padding-left: 100%; animation: runningText 18s linear infinite; }
+    @keyframes runningText {
+      0% { transform: translateX(0); }
+      100% { transform: translateX(-100%); }
+    }
+    .header { background-color: #334155; padding: 16px 20px; display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #475569; gap: 8px; }
+    .header h1 { font-size: 1.05rem; font-weight: 600; }
+    .status-badge { font-size: 0.75rem; padding: 4px 10px; border-radius: 999px; background-color: #f59e0b; color: #0f172a; font-weight: 600; flex-shrink: 0; }
     .status-badge.ready { background-color: #38bdf8; color: #0f172a; }
     .status-badge.connected { background-color: #22c55e; color: white; }
     .connection-panel { padding: 16px 20px; background-color: #1e293b; border-bottom: 1px solid #334155; display: flex; flex-direction: column; gap: 10px; }
@@ -41,8 +47,14 @@
 </head>
 <body>
   <div class="app-container">
+    <div class="marquee-bar">
+      <div class="marquee-track">
+        🎙️ P2P Voice & Chat — Real-time peer-to-peer voice calling at messaging app • Ginawa ni Jay Sedan • Isang persistent ID lang bawat device •
+      </div>
+    </div>
+
     <div class="header">
-      <h1>🎙️ P2P Voice & Chat</h1>
+      <h1>🎙️ P2P Voice & Chat By Jay Sedan</h1>
       <span id="statusBadge" class="status-badge">Connecting</span>
     </div>
 
@@ -51,7 +63,7 @@
         <div>Your ID: <span id="myId">Connecting...</span></div>
         <div class="id-actions">
           <button class="btn-copy" onclick="copyId()">Copy</button>
-          <button class="btn-reset" onclick="resetConnection()" title="Reconnect">↻</button>
+          <button class="btn-reset" onclick="resetConnection(true)" title="Generate New ID & Reconnect">↻</button>
         </div>
       </div>
       <div class="connect-row">
@@ -79,6 +91,7 @@
   <audio id="remoteAudio" autoplay playsinline></audio>
 
   <script>
+    const STORAGE_ID_KEY = 'p2p_persistent_peer_id_v1';
     const rtcConfig = {
       iceServers: [
         { urls: 'stun:stun.l.google.com:19302' },
@@ -103,6 +116,28 @@
     const hangupBtn = document.getElementById('hangupBtn');
     const remoteAudio = document.getElementById('remoteAudio');
 
+    function generatePeerId() {
+      const rand = Math.random().toString(36).substring(2, 8);
+      const timePart = Date.now().toString(36).slice(-4);
+      return `peer-${timePart}-${rand}`;
+    }
+
+    function getOrCreatePersistentId(forceNew = false) {
+      let savedId = localStorage.getItem(STORAGE_ID_KEY);
+      if (!savedId || forceNew) {
+        savedId = generatePeerId();
+        localStorage.setItem(STORAGE_ID_KEY, savedId);
+      }
+      return savedId;
+    }
+
+    function hasActiveCallOrConnection() {
+      const hasAudio = Boolean(localStream && localStream.getAudioTracks().some(t => t.readyState === 'live'));
+      const pcActive = Boolean(pc && (pc.connectionState === 'connected' || pc.connectionState === 'connecting'));
+      const dcOpen = Boolean(dataChannel && dataChannel.readyState === 'open');
+      return hasAudio || pcActive || dcOpen;
+    }
+
     function setBadge(cls, text) {
       statusBadge.className = 'status-badge ' + (cls || '');
       statusBadge.textContent = text;
@@ -124,29 +159,48 @@
       chatBox.scrollTop = chatBox.scrollHeight;
     }
 
-    function initSocket() {
-      if (socket) socket.disconnect();
-      myIdEl.textContent = 'Connecting...';
-      setBadge('', 'Connecting');
+    function initSocket(forceNewId = false) {
+      const peerId = getOrCreatePersistentId(forceNewId);
 
-      socket = io({ transports: ['websocket', 'polling'] });
+      if (socket) {
+        socket.removeAllListeners();
+        socket.disconnect();
+      }
+
+      myIdEl.textContent = peerId;
+      if (!hasActiveCallOrConnection()) {
+        setBadge('', 'Connecting');
+      }
+
+      socket = io({
+        query: { peerId },
+        transports: ['websocket', 'polling']
+      });
 
       socket.on('connect', () => {
-        myIdEl.textContent = socket.id;
-        if (!dataChannel || dataChannel.readyState !== 'open') {
+        myIdEl.textContent = peerId;
+        socket.emit('register', peerId);
+        if (dataChannel && dataChannel.readyState === 'open') {
+          setBadge('connected', 'Connected');
+        } else {
           setBadge('ready', 'Ready');
         }
-        addSystemMessage('Ready! Pwede mo nang i-share ang ID mo.');
+        addSystemMessage('Ready! Isang ID lang ang naka-save sa device mo.');
       });
 
       socket.on('disconnect', () => {
-        myIdEl.textContent = 'Reconnecting...';
-        setBadge('', 'Reconnecting');
-        setChatEnabled(false);
+        if (!hasActiveCallOrConnection()) {
+          setBadge('', 'Reconnecting');
+          setChatEnabled(false);
+        } else {
+          addSystemMessage('Nagre-reconnect ang signaling socket; tuloy pa rin ang call.');
+        }
       });
 
       socket.on('connect_error', (err) => {
-        addSystemMessage('Socket error: ' + (err.message || 'Connection failed'));
+        if (!hasActiveCallOrConnection()) {
+          addSystemMessage('Socket error: ' + (err.message || 'Connection failed'));
+        }
       });
 
       socket.on('signal', async ({ from, data }) => {
@@ -169,11 +223,13 @@
     }
 
     function createPeerConnection(isInitiator) {
-      if (pc) pc.close();
+      if (pc && pc.signalingState !== 'closed') {
+        return;
+      }
       pc = new RTCPeerConnection(rtcConfig);
 
       pc.onicecandidate = (event) => {
-        if (event.candidate && remoteId) {
+        if (event.candidate && remoteId && socket && socket.connected) {
           socket.emit('signal', { to: remoteId, data: { candidate: event.candidate } });
         }
       };
@@ -212,10 +268,11 @@
       };
 
       dataChannel.onclose = () => {
-        setChatEnabled(false);
-        cleanupCall();
-        setBadge('ready', 'Ready');
-        addSystemMessage('Naputol ang koneksyon sa kausap.');
+        if (!localStream) {
+          setChatEnabled(false);
+          setBadge('ready', 'Ready');
+        }
+        addSystemMessage('Naputol ang data channel sa kausap.');
       };
     }
 
@@ -227,8 +284,9 @@
 
     async function connectToPeer() {
       const targetId = document.getElementById('remoteIdInput').value.trim();
+      const currentMyId = getOrCreatePersistentId(false);
       if (!targetId) return alert('Ilagay muna ang ID ng kausap mo.');
-      if (targetId === socket?.id) return alert('Hindi mo pwedeng i-connect ang sarili mong ID.');
+      if (targetId === currentMyId) return alert('Hindi mo pwedeng i-connect ang sarili mong ID.');
       if (!socket || !socket.connected) return alert('Hindi pa konektado sa server.');
 
       remoteId = targetId;
@@ -290,11 +348,16 @@
       callBtn.disabled = !(dataChannel && dataChannel.readyState === 'open');
     }
 
-    function resetConnection() {
+    function resetConnection(forceNewId = false) {
+      if (hasActiveCallOrConnection() && !forceNewId) {
+        addSystemMessage('May active call/connection—hindi pinutol ang tawag.');
+        initSocket(false);
+        return;
+      }
       if (pc) { pc.close(); pc = null; }
       cleanupCall();
       setChatEnabled(false);
-      initSocket();
+      initSocket(forceNewId);
     }
 
     function copyId() {
@@ -304,7 +367,7 @@
       addSystemMessage('Copied ID: ' + idText);
     }
 
-    initSocket();
+    initSocket(false);
   </script>
 </body>
 </html>
