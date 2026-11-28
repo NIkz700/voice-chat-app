@@ -10,6 +10,12 @@ const io = new Server(server, {
 });
 
 const port = process.env.PORT || 10000;
+const onlinePeers = new Map(); // socket.id -> peerId
+
+function broadcastOnlineUsers() {
+  const uniqueIds = [...new Set(onlinePeers.values())];
+  io.emit('online-users', uniqueIds);
+}
 
 app.use(express.static(path.join(__dirname, 'public')));
 
@@ -17,7 +23,11 @@ io.on('connection', (socket) => {
   console.log('User connected:', socket.id);
 
   socket.on('register', (peerId) => {
-    if (peerId) socket.join(peerId);
+    if (peerId) {
+      socket.join(peerId);
+      onlinePeers.set(socket.id, peerId);
+      broadcastOnlineUsers();
+    }
   });
 
   socket.on('signal', ({ to, data }) => {
@@ -26,6 +36,8 @@ io.on('connection', (socket) => {
 
   socket.on('disconnect', () => {
     console.log('User disconnected:', socket.id);
+    onlinePeers.delete(socket.id);
+    broadcastOnlineUsers();
   });
 });
 
