@@ -2,11 +2,26 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>P2P Voice & Chat By Jay Sedan</title>
   <script src="/socket.io/socket.io.js"></script>
   <style>
-    * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+      -webkit-tap-highlight-color: transparent;
+      touch-action: manipulation;
+    }
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      overscroll-behavior: none;
+      -webkit-text-size-adjust: 100%;
+      touch-action: pan-y;
+    }
     body {
       background: radial-gradient(circle at top left, #1e1b4b 0%, #090d16 55%, #042f2e 100%);
       color: #f8fafc;
@@ -14,21 +29,22 @@
       justify-content: center;
       align-items: center;
       min-height: 100vh;
-      padding: 16px;
+      padding: 12px;
     }
     .app-container {
       position: relative;
       background: linear-gradient(180deg, #172036 0%, #111827 100%);
       width: 100%;
       max-width: 480px;
-      border-radius: 18px;
-      border: 1px solid rgba(56, 189, 248, 0.25);
-      box-shadow: 0 18px 45px rgba(0, 0, 0, 0.65), 0 0 28px rgba(14, 165, 233, 0.14);
+      border-radius: 20px;
+      border: 1px solid rgba(56, 189, 248, 0.28);
+      box-shadow: 0 18px 45px rgba(0, 0, 0, 0.65), 0 0 28px rgba(14, 165, 233, 0.16);
       overflow: hidden;
       display: flex;
       flex-direction: column;
-      height: 85vh;
-      max-height: 700px;
+      height: 92vh;
+      max-height: 760px;
+      user-select: none;
     }
     .marquee-bar {
       background: linear-gradient(90deg, #0284c7, #7c3aed, #0d9488);
@@ -47,7 +63,7 @@
     }
     .header {
       background: linear-gradient(135deg, #1e293b 0%, #2e1065 100%);
-      padding: 16px 20px;
+      padding: 15px 18px;
       display: flex;
       justify-content: space-between;
       align-items: center;
@@ -55,14 +71,14 @@
       gap: 8px;
     }
     .header h1 {
-      font-size: 1.05rem;
+      font-size: 1.02rem;
       font-weight: 700;
       background: linear-gradient(90deg, #67e8f9, #f0abfc, #fde047);
       -webkit-background-clip: text;
       -webkit-text-fill-color: transparent;
     }
     .status-badge {
-      font-size: 0.75rem;
+      font-size: 0.74rem;
       padding: 4px 11px;
       border-radius: 999px;
       background: linear-gradient(135deg, #f59e0b, #ea580c);
@@ -82,7 +98,7 @@
       box-shadow: 0 2px 12px rgba(16, 185, 129, 0.45);
     }
     .connection-panel {
-      padding: 15px 20px;
+      padding: 14px 18px;
       background-color: rgba(15, 23, 42, 0.65);
       border-bottom: 1px solid rgba(148, 163, 184, 0.16);
       display: flex;
@@ -97,7 +113,7 @@
       border: 1px solid rgba(56, 189, 248, 0.25);
       padding: 10px 12px;
       border-radius: 10px;
-      font-size: 0.85rem;
+      font-size: 0.84rem;
       gap: 8px;
     }
     .id-box span {
@@ -110,7 +126,7 @@
     button {
       cursor: pointer;
       border: none;
-      border-radius: 9px;
+      border-radius: 10px;
       padding: 8px 11px;
       font-weight: 700;
       font-size: 0.79rem;
@@ -136,7 +152,8 @@
       padding: 10px 12px;
       border-radius: 10px;
       outline: none;
-      font-size: 0.85rem;
+      font-size: 16px;
+      user-select: text;
     }
     input[type="text"]:focus {
       border-color: #22d3ee;
@@ -181,12 +198,14 @@
     }
     .chat-box {
       flex: 1;
-      padding: 16px 20px;
+      padding: 16px 18px;
       overflow-y: auto;
+      overscroll-behavior: contain;
       display: flex;
       flex-direction: column;
       gap: 10px;
       background: radial-gradient(circle at bottom right, rgba(139, 92, 246, 0.08), transparent 60%);
+      user-select: text;
     }
     .message {
       max-width: 80%;
@@ -219,7 +238,7 @@
       padding: 4px;
     }
     .chat-input-area {
-      padding: 14px 20px;
+      padding: 12px 18px;
       background-color: rgba(15, 23, 42, 0.85);
       border-top: 1px solid rgba(148, 163, 184, 0.18);
       display: flex;
@@ -347,6 +366,20 @@
     const remoteAudio = document.getElementById('remoteAudio');
     const incomingCallModal = document.getElementById('incomingCallModal');
     const incomingCallerText = document.getElementById('incomingCallerText');
+
+    // Pigilan ang pinch zoom sa mobile browsers
+    document.addEventListener('gesturestart', (e) => e.preventDefault(), { passive: false });
+    document.addEventListener('gesturechange', (e) => e.preventDefault(), { passive: false });
+    document.addEventListener('gestureend', (e) => e.preventDefault(), { passive: false });
+
+    let lastTouchEnd = 0;
+    document.addEventListener('touchend', (e) => {
+      const now = Date.now();
+      if (now - lastTouchEnd <= 300) {
+        e.preventDefault();
+      }
+      lastTouchEnd = now;
+    }, { passive: false });
 
     function getPersistentId(forceNew = false) {
       let id = localStorage.getItem(STORAGE_ID_KEY);
@@ -489,6 +522,16 @@
           return;
         }
 
+        if (data.type === 'call-answer') {
+          if (data.answer) {
+            await pc.setRemoteDescription(new RTCSessionDescription(data.answer));
+          }
+          inCall = true;
+          syncCallButtons();
+          addSystemMessage('🎙️ Sinagot ng kausap ang voice call!');
+          return;
+        }
+
         if (data.type === 'call-declined') {
           cleanupCall();
           addSystemMessage('Tinanggihan ng kausap ang voice call.');
@@ -614,7 +657,6 @@
         inCall = true;
         syncCallButtons();
         socket.emit('signal', { to: remoteId, data: { type: 'call-offer', offer: pc.localDescription } });
-        socket.emit('signal', { to: remoteId, data: pc.localDescription });
         addSystemMessage('Tumatawag...');
       } catch (_) {
         cleanupCall();
@@ -643,7 +685,7 @@
           await pc.setRemoteDescription(new RTCSessionDescription(offer));
           const answer = await pc.createAnswer();
           await pc.setLocalDescription(answer);
-          socket.emit('signal', { to: callerId, data: pc.localDescription });
+          socket.emit('signal', { to: callerId, data: { type: 'call-answer', answer: pc.localDescription } });
         }
         inCall = true;
         syncCallButtons();
