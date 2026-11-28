@@ -16,6 +16,10 @@ app.use(express.static(path.join(__dirname, 'public')));
 io.on('connection', (socket) => {
   console.log('User connected:', socket.id);
 
+  socket.on('register', (peerId) => {
+    if (peerId) socket.join(peerId);
+  });
+
   socket.on('signal', ({ to, data }) => {
     io.to(to).emit('signal', { from: socket.id, data });
   });
