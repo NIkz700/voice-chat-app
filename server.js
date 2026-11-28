@@ -1,21 +1,23 @@
 const path = require('path');
 const express = require('express');
-const { PeerServer } = require('peer');
+const { ExpressPeerServer } = require('peer');
 
 const app = express();
-const port = process.env.PORT || 9000;
+const port = process.env.PORT || 10000;
 
 app.use(express.static(path.join(__dirname, 'public')));
 
-const httpServer = app.listen(port, () => {
-  console.log(`HTTP server running on port ${port}`);
+const server = app.listen(port, '0.0.0.0', () => {
+  console.log(`Server listening on port ${port}`);
 });
 
-const peerServer = PeerServer({
-  server: httpServer,
+const peerServer = ExpressPeerServer(server, {
   path: '/myapp',
-  allow_discovery: true
+  allow_discovery: true,
+  proxied: true
 });
+
+app.use('/myapp', peerServer);
 
 peerServer.on('connection', (client) => {
   console.log('Client connected:', client.getId());
@@ -23,4 +25,8 @@ peerServer.on('connection', (client) => {
 
 peerServer.on('disconnect', (client) => {
   console.log('Client disconnected:', client.getId());
+});
+
+peerServer.on('error', (err) => {
+  console.error('PeerServer error:', err);
 });
