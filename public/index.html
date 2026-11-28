@@ -168,11 +168,6 @@
       color: white;
       flex-shrink: 0;
     }
-    .btn-disconnect {
-      background: linear-gradient(135deg, #ef4444, #be123c);
-      color: white;
-      flex-shrink: 0;
-    }
 
     /* Online Users Section */
     .online-panel {
@@ -442,7 +437,6 @@
       <div class="connect-row">
         <input type="text" id="remoteIdInput" placeholder="Paste friend's ID here..." />
         <button type="button" class="btn-primary" id="connectBtn" onclick="connectToPeer()">Connect</button>
-        <button type="button" class="btn-disconnect" id="disconnectBtn" onclick="disconnectFromPeer(true)" disabled>Disconnect</button>
       </div>
     </div>
 
@@ -494,7 +488,7 @@
     <div class="call-modal-backdrop" id="incomingCallModal">
       <div class="call-modal">
         <h2>📞 Incoming Voice Call</h2>
-        <p id="incomingCallerText">Someone is calling you. Do you want to answer?</p>
+        <p id="incomingCallerText">Someone is calling you...</p>
         <div class="call-modal-actions">
           <button type="button" class="btn-answer" id="answerCallBtn" onclick="answerIncomingCall()">Answer</button>
           <button type="button" class="btn-decline" id="declineCallBtn" onclick="declineIncomingCall()">Decline</button>
@@ -542,7 +536,6 @@
     let pendingCallOffer = null;
     let pendingCallerFrom = null;
     let latestOnlineUsers = [];
-    let wakeLockSentinel = null;
 
     const messagesMap = new Map();
     let selectedMsgForMenu = null;
@@ -554,7 +547,6 @@
     const onlineListEl = document.getElementById('onlineList');
     const onlineCountEl = document.getElementById('onlineCount');
     const remoteIdInput = document.getElementById('remoteIdInput');
-    const disconnectBtn = document.getElementById('disconnectBtn');
     const chatBox = document.getElementById('chatBox');
     const messageInput = document.getElementById('messageInput');
     const sendBtn = document.getElementById('sendBtn');
@@ -583,78 +575,6 @@
       }
       lastTouchEnd = now;
     }, { passive: false });
-
-    async function requestCallWakeLock() {
-      if (!('wakeLock' in navigator) || !navigator.wakeLock?.request) return;
-      try {
-        if (!wakeLockSentinel) {
-          wakeLockSentinel = await navigator.wakeLock.request('screen');
-          wakeLockSentinel.addEventListener?.('release', () => {
-            wakeLockSentinel = null;
-          });
-        }
-      } catch (_) {}
-    }
-
-    async function releaseCallWakeLock() {
-      if (wakeLockSentinel) {
-        try {
-          await wakeLockSentinel.release();
-        } catch (_) {}
-        wakeLockSentinel = null;
-      }
-    }
-
-    async function recoverMicWhenVisible() {
-      if (!inCall || callEndedByUser) return;
-      await requestCallWakeLock();
-
-      let tracksEnded = !localStream || localStream.getAudioTracks().length === 0;
-      if (!tracksEnded) {
-        tracksEnded = localStream.getAudioTracks().some(t => t.readyState === 'ended');
-      }
-
-      if (tracksEnded && navigator.mediaDevices?.getUserMedia && pc) {
-        try {
-          const freshStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
-          const newTrack = freshStream.getAudioTracks()[0];
-          if (newTrack) {
-            newTrack.enabled = !isMuted;
-            const audioSender = pc.getSenders().find(s => s.track && s.track.kind === 'audio');
-            if (audioSender && typeof audioSender.replaceTrack === 'function') {
-              await audioSender.replaceTrack(newTrack);
-            } else {
-              pc.addTrack(newTrack, freshStream);
-            }
-            localStream = freshStream;
-            addSystemMessage('Microphone re-initialized upon returning to app.');
-          }
-        } catch (_) {}
-      } else if (localStream) {
-        localStream.getAudioTracks().forEach(t => {
-          if (t.readyState === 'live') {
-            t.enabled = !isMuted;
-          }
-        });
-      }
-
-      if (remoteAudio.srcObject) {
-        remoteAudio.play().catch(() => {});
-      }
-      syncCallButtons();
-    }
-
-    document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'visible') {
-        recoverMicWhenVisible();
-      } else if (inCall && !isMuted && localStream) {
-        localStream.getAudioTracks().forEach(t => {
-          if (t.readyState === 'live') {
-            t.enabled = true;
-          }
-        });
-      }
-    });
 
     function getPersistentId(forceNew = false) {
       let id = localStorage.getItem(STORAGE_ID_KEY);
@@ -873,10 +793,6 @@
       if (senderPeerId && !remoteId) {
         remoteId = senderPeerId;
       }
-      if (payload && payload.kind === 'disconnect') {
-        disconnectFromPeer(false, 'Peer disconnected from the session.');
-        return;
-      }
       if (!relayChatActive) {
         relayChatActive = true;
         setBadge('connected', 'Connected');
@@ -1092,15 +1008,7 @@
       });
 
       socket.on('signal', async ({ from, data }) => {
-        if (data.type === 'peer-disconnect') {
-          disconnectFromPeer(false, 'Peer disconnected from the session.');
-          return;
-        }
-
         remoteId = from;
-        relayChatActive = true;
-        setBadge('connected', 'Connected');
-        setChatEnabled(true);
         if (!pc) createPeerConnection(false);
 
         if (data.type === 'call-offer') {
@@ -1117,7 +1025,6 @@
             await pc.setRemoteDescription(new RTCSessionDescription(data.answer));
           }
           inCall = true;
-          await requestCallWakeLock();
           syncCallButtons();
           addSystemMessage('🎙️ Voice call answered!');
           return;
@@ -1178,7 +1085,6 @@
           addSystemMessage('Tap the screen if audio playback is muted.');
         });
         inCall = true;
-        await requestCallWakeLock();
         addSystemMessage('🎙️ Voice call active!');
         syncCallButtons();
       };
@@ -1225,50 +1131,7 @@
     function setChatEnabled(enabled) {
       messageInput.disabled = !enabled;
       sendBtn.disabled = !enabled;
-      disconnectBtn.disabled = !enabled && !remoteId && !relayChatActive;
       syncCallButtons();
-    }
-
-    function disconnectFromPeer(notifyPeer = true, statusMsg = 'Disconnected from peer.') {
-      if (notifyPeer && remoteId && socket && socket.connected) {
-        socket.emit('signal', { to: remoteId, data: { type: 'peer-disconnect' } });
-        socket.emit('relay-chat', { to: remoteId, payload: { kind: 'disconnect' } });
-        if (dataChannel && dataChannel.readyState === 'open') {
-          try {
-            dataChannel.send(JSON.stringify({ kind: 'disconnect' }));
-          } catch (_) {}
-        }
-      }
-
-      if (inCall && notifyPeer) {
-        endCall();
-      } else {
-        cleanupCall();
-      }
-
-      if (dataChannel) {
-        try { dataChannel.close(); } catch (_) {}
-        dataChannel = null;
-      }
-
-      if (pc) {
-        try { pc.close(); } catch (_) {}
-        pc = null;
-      }
-
-      remoteId = null;
-      relayChatActive = false;
-      hideLongPressMenu();
-      clearActiveReply();
-      setChatEnabled(false);
-
-      if (socket && socket.connected) {
-        setBadge('ready', 'Ready');
-      } else {
-        setBadge('', 'Connecting');
-      }
-
-      addSystemMessage(statusMsg);
     }
 
     async function connectToPeer() {
@@ -1333,7 +1196,6 @@
         const offer = await pc.createOffer();
         await pc.setLocalDescription(offer);
         inCall = true;
-        await requestCallWakeLock();
         syncCallButtons();
         socket.emit('signal', { to: remoteId, data: { type: 'call-offer', offer: pc.localDescription } });
         addSystemMessage('Calling ' + findPeerLabel(remoteId) + '...');
@@ -1368,7 +1230,6 @@
           socket.emit('signal', { to: callerId, data: { type: 'call-answer', answer: pc.localDescription } });
         }
         inCall = true;
-        await requestCallWakeLock();
         syncCallButtons();
         addSystemMessage('Answered voice call from ' + findPeerLabel(callerId) + '.');
       } catch (_) {
@@ -1404,7 +1265,6 @@
 
     function cleanupCall() {
       hideIncomingCallModal();
-      releaseCallWakeLock();
       inCall = false;
       isMuted = false;
 
