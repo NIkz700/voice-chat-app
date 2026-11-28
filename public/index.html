@@ -442,7 +442,7 @@
       <div class="connect-row">
         <input type="text" id="remoteIdInput" placeholder="Paste friend's ID here..." />
         <button type="button" class="btn-primary" id="connectBtn" onclick="connectToPeer()">Connect</button>
-        <button type="button" class="btn-disconnect" id="disconnectBtn" onclick="disconnectFromPeer()" disabled>Disconnect</button>
+        <button type="button" class="btn-disconnect" id="disconnectBtn" onclick="disconnectFromPeer(true)" disabled>Disconnect</button>
       </div>
     </div>
 
@@ -800,6 +800,10 @@
       if (senderPeerId && !remoteId) {
         remoteId = senderPeerId;
       }
+      if (payload && payload.kind === 'disconnect') {
+        disconnectFromPeer(false, 'Peer disconnected from the session.');
+        return;
+      }
       if (!relayChatActive) {
         relayChatActive = true;
         setBadge('connected', 'Connected');
@@ -1015,7 +1019,15 @@
       });
 
       socket.on('signal', async ({ from, data }) => {
+        if (data.type === 'peer-disconnect') {
+          disconnectFromPeer(false, 'Peer disconnected from the session.');
+          return;
+        }
+
         remoteId = from;
+        relayChatActive = true;
+        setBadge('connected', 'Connected');
+        setChatEnabled(true);
         if (!pc) createPeerConnection(false);
 
         if (data.type === 'call-offer') {
@@ -1142,8 +1154,18 @@
       syncCallButtons();
     }
 
-    function disconnectFromPeer() {
-      if (inCall) {
+    function disconnectFromPeer(notifyPeer = true, statusMsg = 'Disconnected from peer.') {
+      if (notifyPeer && remoteId && socket && socket.connected) {
+        socket.emit('signal', { to: remoteId, data: { type: 'peer-disconnect' } });
+        socket.emit('relay-chat', { to: remoteId, payload: { kind: 'disconnect' } });
+        if (dataChannel && dataChannel.readyState === 'open') {
+          try {
+            dataChannel.send(JSON.stringify({ kind: 'disconnect' }));
+          } catch (_) {}
+        }
+      }
+
+      if (inCall && notifyPeer) {
         endCall();
       } else {
         cleanupCall();
@@ -1171,7 +1193,7 @@
         setBadge('', 'Connecting');
       }
 
-      addSystemMessage('Disconnected from peer.');
+      addSystemMessage(statusMsg);
     }
 
     async function connectToPeer() {
