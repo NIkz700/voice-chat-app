@@ -271,7 +271,7 @@
     }
     .btn-hangup { background: linear-gradient(135deg, #ef4444, #be123c); color: white; }
 
-    /* Chat Area (Always Visible & Scrollable) */
+    /* Chat Area */
     .chat-box {
       flex: 1;
       min-height: 120px;
@@ -284,8 +284,33 @@
       background: radial-gradient(circle at bottom right, rgba(139, 92, 246, 0.08), transparent 60%);
       user-select: text;
     }
-    .message {
+    .message-wrapper {
+      display: flex;
+      flex-direction: column;
       max-width: 82%;
+      gap: 2px;
+    }
+    .message-wrapper.me {
+      align-self: flex-end;
+      align-items: flex-end;
+    }
+    .message-wrapper.peer {
+      align-self: flex-start;
+      align-items: flex-start;
+    }
+    .sender-tag {
+      font-size: 0.67rem;
+      font-weight: 700;
+      padding: 0 4px;
+      letter-spacing: 0.2px;
+    }
+    .message-wrapper.me .sender-tag {
+      color: #67e8f9;
+    }
+    .message-wrapper.peer .sender-tag {
+      color: #fbbf24;
+    }
+    .message {
       padding: 8px 12px;
       border-radius: 12px;
       font-size: 0.85rem;
@@ -293,17 +318,18 @@
       word-wrap: break-word;
     }
     .message.me {
-      background: linear-gradient(135deg, #0ea5e9, #6366f1);
-      color: white;
-      align-self: flex-end;
+      background: linear-gradient(135deg, #0284c7, #2563eb);
+      color: #ffffff;
       border-bottom-right-radius: 3px;
+      border: 1px solid rgba(125, 211, 252, 0.45);
+      box-shadow: 0 4px 12px rgba(37, 99, 235, 0.3);
     }
     .message.peer {
-      background: linear-gradient(135deg, #1e293b, #312e81);
-      color: #f8fafc;
-      align-self: flex-start;
+      background: linear-gradient(135deg, #451a03, #78350f);
+      color: #fef3c7;
       border-bottom-left-radius: 3px;
-      border: 1px solid rgba(167, 139, 250, 0.25);
+      border: 1px solid rgba(251, 191, 36, 0.5);
+      box-shadow: 0 4px 12px rgba(217, 119, 6, 0.22);
     }
     .message.system {
       background-color: transparent;
@@ -495,10 +521,20 @@
     }
 
     function addMessage(text, sender) {
+      const wrapper = document.createElement('div');
+      wrapper.className = `message-wrapper ${sender}`;
+
+      const tag = document.createElement('span');
+      tag.className = 'sender-tag';
+      tag.textContent = sender === 'me' ? 'Ikaw' : 'Kausap';
+
       const div = document.createElement('div');
       div.className = `message ${sender}`;
       div.textContent = text;
-      chatBox.appendChild(div);
+
+      wrapper.appendChild(tag);
+      wrapper.appendChild(div);
+      chatBox.appendChild(wrapper);
       chatBox.scrollTop = chatBox.scrollHeight;
     }
 
