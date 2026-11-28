@@ -272,13 +272,14 @@
   <audio id="remoteAudio" autoplay playsinline></audio>
 
   <script>
-    const RENDER_HOST = 'app-uvrc.onrender.com';
+    const RENDER_HOST = window.location.hostname;
 
     let peer = null;
     let dataConn = null;
     let currentCall = null;
     let localStream = null;
     let isMuted = false;
+    let reconnectTimer = null;
 
     const myIdEl = document.getElementById('myId');
     const statusBadge = document.getElementById('statusBadge');
@@ -296,7 +297,21 @@
       statusBadge.textContent = text;
     }
 
+    function scheduleReconnect() {
+      if (reconnectTimer) return;
+      reconnectTimer = setTimeout(() => {
+        reconnectTimer = null;
+        if (peer && !peer.destroyed && peer.disconnected) {
+          peer.reconnect();
+        }
+      }, 2500);
+    }
+
     function initPeer() {
+      if (reconnectTimer) {
+        clearTimeout(reconnectTimer);
+        reconnectTimer = null;
+      }
       if (peer) {
         try { peer.destroy(); } catch (_) {}
       }
@@ -306,9 +321,9 @@
 
       peer = new Peer(undefined, {
         host: RENDER_HOST,
-        port: 443,
+        port: window.location.protocol === 'https:' ? 443 : 80,
         path: '/myapp',
-        secure: true,
+        secure: window.location.protocol === 'https:',
         config: {
           iceServers: [
             { urls: 'stun:stun.l.google.com:19302' },
@@ -327,22 +342,18 @@
       });
 
       peer.on('disconnected', () => {
-        setBadgeState('waking', 'Reconnecting');
-        addSystemMessage('Naputol sa signaling server. Nagre-reconnect...');
-        if (peer && !peer.destroyed) {
-          peer.reconnect();
+        if (!(dataConn && dataConn.open)) {
+          setBadgeState('waking', 'Reconnecting');
         }
+        scheduleReconnect();
       });
 
       peer.on('error', (err) => {
-        addSystemMessage('Error: ' + err.message);
         if (err.type === 'disconnected' || (err.message && err.message.includes('disconnecting from server'))) {
-          setTimeout(() => {
-            if (peer && peer.disconnected && !peer.destroyed) {
-              peer.reconnect();
-            }
-          }, 1500);
+          scheduleReconnect();
+          return;
         }
+        addSystemMessage('Error: ' + err.message);
       });
 
       peer.on('connection', (conn) => {
@@ -365,7 +376,7 @@
     function recreatePeer() {
       setConnectedUI(false);
       cleanupCall();
-      addSystemMessage('Gumagawa ng bagong ID at kumokonekta ulit sa Render...');
+      addSystemMessage('Gumagawa ng bagong ID at kumokonekta ulit...');
       initPeer();
     }
 
