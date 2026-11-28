@@ -8,7 +8,7 @@
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
     body { background-color: #0f172a; color: #f8fafc; display: flex; justify-content: center; align-items: center; min-height: 100vh; padding: 16px; }
-    .app-container { background-color: #1e293b; width: 100%; max-width: 480px; border-radius: 16px; box-shadow: 0 10px 25px rgba(0, 0, 0, 0.5); overflow: hidden; display: flex; flex-direction: column; height: 85vh; max-height: 700px; }
+    .app-container { position: relative; background-color: #1e293b; width: 100%; max-width: 480px; border-radius: 16px; box-shadow: 0 10px 25px rgba(0, 0, 0, 0.5); overflow: hidden; display: flex; flex-direction: column; height: 85vh; max-height: 700px; }
     .marquee-bar { background-color: #0f172a; color: #38bdf8; border-bottom: 1px solid #334155; padding: 6px 0; overflow: hidden; white-space: nowrap; font-size: 0.78rem; font-weight: 500; }
     .marquee-track { display: inline-block; padding-left: 100%; animation: runningText 18s linear infinite; }
     @keyframes runningText {
@@ -43,6 +43,59 @@
     .message.peer { background-color: #334155; color: #f8fafc; align-self: flex-start; border-bottom-left-radius: 2px; }
     .message.system { background-color: transparent; color: #94a3b8; font-size: 0.78rem; align-self: center; text-align: center; padding: 4px; }
     .chat-input-area { padding: 14px 20px; background-color: #1e293b; border-top: 1px solid #334155; display: flex; gap: 8px; }
+
+    /* Incoming Call Pop-up */
+    .call-modal-backdrop {
+      display: none;
+      position: absolute;
+      inset: 0;
+      background-color: rgba(2, 6, 23, 0.8);
+      z-index: 50;
+      justify-content: center;
+      align-items: center;
+      padding: 20px;
+    }
+    .call-modal-backdrop.show {
+      display: flex;
+    }
+    .call-modal {
+      background-color: #1e293b;
+      border: 1px solid #475569;
+      border-radius: 16px;
+      padding: 22px;
+      width: 100%;
+      max-width: 340px;
+      text-align: center;
+      box-shadow: 0 12px 30px rgba(0, 0, 0, 0.65);
+    }
+    .call-modal h2 {
+      font-size: 1.05rem;
+      margin-bottom: 8px;
+      color: #f8fafc;
+    }
+    .call-modal p {
+      font-size: 0.84rem;
+      color: #cbd5e1;
+      margin-bottom: 18px;
+      word-break: break-all;
+    }
+    .call-modal-actions {
+      display: flex;
+      gap: 10px;
+      justify-content: center;
+    }
+    .btn-answer {
+      background-color: #22c55e;
+      color: white;
+      flex: 1;
+      padding: 10px 14px;
+    }
+    .btn-decline {
+      background-color: #ef4444;
+      color: white;
+      flex: 1;
+      padding: 10px 14px;
+    }
   </style>
 </head>
 <body>
@@ -62,20 +115,20 @@
       <div class="id-box">
         <div>Your ID: <span id="myId">Connecting...</span></div>
         <div class="id-actions">
-          <button class="btn-copy" onclick="copyId()">Copy</button>
-          <button class="btn-reset" onclick="resetConnection(true)" title="New ID">↻</button>
+          <button type="button" class="btn-copy" onclick="copyId()">Copy</button>
+          <button type="button" class="btn-reset" onclick="resetConnection(true)" title="New ID">↻</button>
         </div>
       </div>
       <div class="connect-row">
         <input type="text" id="remoteIdInput" placeholder="Paste friend's ID here..." />
-        <button class="btn-primary" id="connectBtn" onclick="connectToPeer()">Connect</button>
+        <button type="button" class="btn-primary" id="connectBtn" onclick="connectToPeer()">Connect</button>
       </div>
     </div>
 
     <div class="call-controls">
-      <button class="btn-call" id="callBtn" onclick="startVoiceCall()" disabled>📞 Voice Call</button>
-      <button class="btn-mute" id="muteBtn" onclick="toggleMute()" disabled>🎤 Mute</button>
-      <button class="btn-hangup" id="hangupBtn" onclick="endCall()" disabled>📴 End Call</button>
+      <button type="button" class="btn-call" id="callBtn" onclick="startVoiceCall()" disabled>📞 Voice Call</button>
+      <button type="button" class="btn-mute" id="muteBtn" onclick="toggleMute()" disabled>🎤 Mute</button>
+      <button type="button" class="btn-hangup" id="hangupBtn" onclick="endCall()" disabled>📴 End Call</button>
     </div>
 
     <div class="chat-box" id="chatBox">
@@ -84,7 +137,19 @@
 
     <div class="chat-input-area">
       <input type="text" id="messageInput" placeholder="Type a message..." disabled onkeypress="handleKeyPress(event)" />
-      <button class="btn-primary" id="sendBtn" onclick="sendMessage()" disabled>Send</button>
+      <button type="button" class="btn-primary" id="sendBtn" onclick="sendMessage()" disabled>Send</button>
+    </div>
+
+    <!-- Incoming Call Pop-up -->
+    <div class="call-modal-backdrop" id="incomingCallModal">
+      <div class="call-modal">
+        <h2>📞 Incoming Voice Call</h2>
+        <p id="incomingCallerText">May tumatawag sa'yo...</p>
+        <div class="call-modal-actions">
+          <button type="button" class="btn-answer" id="answerCallBtn" onclick="answerIncomingCall()">Answer</button>
+          <button type="button" class="btn-decline" id="declineCallBtn" onclick="declineIncomingCall()">Decline</button>
+        </div>
+      </div>
     </div>
   </div>
 
@@ -104,7 +169,11 @@
     let dataChannel = null;
     let remoteId = null;
     let localStream = null;
+    let audioSenders = [];
     let isMuted = false;
+    let inCall = false;
+    let pendingCallOffer = null;
+    let pendingCallerFrom = null;
 
     const myIdEl = document.getElementById('myId');
     const statusBadge = document.getElementById('statusBadge');
@@ -115,6 +184,8 @@
     const muteBtn = document.getElementById('muteBtn');
     const hangupBtn = document.getElementById('hangupBtn');
     const remoteAudio = document.getElementById('remoteAudio');
+    const incomingCallModal = document.getElementById('incomingCallModal');
+    const incomingCallerText = document.getElementById('incomingCallerText');
 
     function getPersistentId(forceNew = false) {
       let id = localStorage.getItem(STORAGE_ID_KEY);
@@ -144,6 +215,24 @@
       div.textContent = text;
       chatBox.appendChild(div);
       chatBox.scrollTop = chatBox.scrollHeight;
+    }
+
+    function showIncomingCallModal(fromId) {
+      incomingCallerText.textContent = `Tumatawag si ${fromId}... Sasagutin mo ba?`;
+      incomingCallModal.classList.add('show');
+    }
+
+    function hideIncomingCallModal() {
+      incomingCallModal.classList.remove('show');
+      pendingCallOffer = null;
+      pendingCallerFrom = null;
+    }
+
+    function syncCallButtons() {
+      const chatOpen = Boolean(dataChannel && dataChannel.readyState === 'open');
+      callBtn.disabled = !chatOpen || inCall;
+      muteBtn.disabled = !inCall || !localStream;
+      hangupBtn.disabled = !inCall;
     }
 
     function initSocket(forceNew = false) {
@@ -185,6 +274,25 @@
         remoteId = from;
         if (!pc) createPeerConnection(false);
 
+        if (data.type === 'call-offer') {
+          pendingCallerFrom = from;
+          pendingCallOffer = data.offer;
+          showIncomingCallModal(from);
+          return;
+        }
+
+        if (data.type === 'call-declined') {
+          cleanupCall();
+          addSystemMessage('Tinanggihan ng kausap ang voice call.');
+          return;
+        }
+
+        if (data.type === 'end-call') {
+          cleanupCall();
+          addSystemMessage('Binaba ng kausap ang voice call.');
+          return;
+        }
+
         if (data.type === 'offer') {
           await pc.setRemoteDescription(new RTCSessionDescription(data));
           const answer = await pc.createAnswer();
@@ -215,10 +323,9 @@
         remoteAudio.play().catch(() => {
           addSystemMessage('I-tap ang screen kung naka-mute ang audio playback.');
         });
+        inCall = true;
         addSystemMessage('🎙️ Voice call active!');
-        callBtn.disabled = true;
-        muteBtn.disabled = false;
-        hangupBtn.disabled = false;
+        syncCallButtons();
       };
 
       if (isInitiator) {
@@ -244,11 +351,9 @@
       };
 
       dataChannel.onclose = () => {
-        if (!localStream) {
-          setChatEnabled(false);
-          cleanupCall();
-          setBadge('ready', 'Ready');
-        }
+        setChatEnabled(false);
+        cleanupCall();
+        setBadge('ready', 'Ready');
         addSystemMessage('Naputol ang koneksyon sa kausap.');
       };
     }
@@ -256,7 +361,7 @@
     function setChatEnabled(enabled) {
       messageInput.disabled = !enabled;
       sendBtn.disabled = !enabled;
-      callBtn.disabled = !enabled;
+      syncCallButtons();
     }
 
     async function connectToPeer() {
@@ -287,17 +392,66 @@
     }
 
     async function startVoiceCall() {
-      if (!pc || !remoteId) return;
+      if (!pc || !remoteId || !socket || !socket.connected) return;
       try {
         localStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
-        localStream.getTracks().forEach(track => pc.addTrack(track, localStream));
+        audioSenders = [];
+        localStream.getTracks().forEach(track => {
+          const sender = pc.addTrack(track, localStream);
+          if (sender) audioSenders.push(sender);
+        });
         const offer = await pc.createOffer();
         await pc.setLocalDescription(offer);
+        inCall = true;
+        syncCallButtons();
+        socket.emit('signal', { to: remoteId, data: { type: 'call-offer', offer: pc.localDescription } });
         socket.emit('signal', { to: remoteId, data: pc.localDescription });
         addSystemMessage('Tumatawag...');
       } catch (_) {
+        cleanupCall();
         addSystemMessage('Hindi ma-access ang microphone. I-allow ang mic permission.');
       }
+    }
+
+    async function answerIncomingCall() {
+      const callerId = pendingCallerFrom || remoteId;
+      const offer = pendingCallOffer;
+      hideIncomingCallModal();
+
+      if (!callerId) return;
+      remoteId = callerId;
+      if (!pc) createPeerConnection(false);
+
+      try {
+        localStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+        audioSenders = [];
+        localStream.getTracks().forEach(track => {
+          const sender = pc.addTrack(track, localStream);
+          if (sender) audioSenders.push(sender);
+        });
+
+        if (offer) {
+          await pc.setRemoteDescription(new RTCSessionDescription(offer));
+          const answer = await pc.createAnswer();
+          await pc.setLocalDescription(answer);
+          socket.emit('signal', { to: callerId, data: pc.localDescription });
+        }
+        inCall = true;
+        syncCallButtons();
+        addSystemMessage('Sinagot mo ang voice call.');
+      } catch (_) {
+        cleanupCall();
+        addSystemMessage('Hindi ma-access ang microphone. I-allow ang mic permission.');
+      }
+    }
+
+    function declineIncomingCall() {
+      const callerId = pendingCallerFrom || remoteId;
+      hideIncomingCallModal();
+      if (callerId && socket && socket.connected) {
+        socket.emit('signal', { to: callerId, data: { type: 'call-declined' } });
+      }
+      addSystemMessage('Tinanggihan mo ang voice call.');
     }
 
     function toggleMute() {
@@ -308,20 +462,30 @@
     }
 
     function endCall() {
+      if (remoteId && socket && socket.connected) {
+        socket.emit('signal', { to: remoteId, data: { type: 'end-call' } });
+      }
       cleanupCall();
       addSystemMessage('Natapos ang voice call.');
     }
 
     function cleanupCall() {
+      hideIncomingCallModal();
       if (localStream) {
         localStream.getTracks().forEach(t => t.stop());
         localStream = null;
       }
+      if (pc && audioSenders.length > 0) {
+        audioSenders.forEach(sender => {
+          try { pc.removeTrack(sender); } catch (_) {}
+        });
+      }
+      audioSenders = [];
+      remoteAudio.srcObject = null;
       isMuted = false;
+      inCall = false;
       muteBtn.textContent = '🎤 Mute';
-      muteBtn.disabled = true;
-      hangupBtn.disabled = true;
-      callBtn.disabled = !(dataChannel && dataChannel.readyState === 'open');
+      syncCallButtons();
     }
 
     function resetConnection(forceNew = false) {
