@@ -103,7 +103,7 @@
       border-bottom: 1px solid rgba(148, 163, 184, 0.16);
       display: flex;
       flex-direction: column;
-      gap: 7px;
+      gap: 8px;
       flex-shrink: 0;
     }
     .id-box {
@@ -117,15 +117,13 @@
       font-size: 0.78rem;
       gap: 6px;
     }
-    .id-box > div:first-child {
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }
     .id-box span {
       color: #22d3ee;
       font-family: monospace;
       font-weight: 600;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
     }
     .id-actions { display: flex; gap: 5px; flex-shrink: 0; }
 
@@ -144,7 +142,6 @@
 
     .btn-copy { background: linear-gradient(135deg, #0ea5e9, #2563eb); color: #ffffff; }
     .btn-reset { background: linear-gradient(135deg, #8b5cf6, #6d28d9); color: #ffffff; }
-    .btn-save-name { background: linear-gradient(135deg, #10b981, #059669); color: #ffffff; flex-shrink: 0; }
     .connect-row { display: flex; gap: 7px; }
     input[type="text"] {
       flex: 1;
@@ -152,10 +149,10 @@
       background-color: #090e1a;
       border: 1px solid rgba(148, 163, 184, 0.3);
       color: #f8fafc;
-      padding: 7px 10px;
+      padding: 8px 10px;
       border-radius: 9px;
       outline: none;
-      font-size: 14px;
+      font-size: 15px;
       user-select: text;
       -webkit-user-select: text;
     }
@@ -225,17 +222,10 @@
       box-shadow: 0 0 6px #22c55e;
       flex-shrink: 0;
     }
-    .online-name {
-      color: #f8fafc;
-      font-weight: 700;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-    }
+    .online-label { color: #e2e8f0; font-weight: 600; flex-shrink: 0; }
     .online-id {
       color: #38bdf8;
       font-family: monospace;
-      font-size: 0.69rem;
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
@@ -413,7 +403,7 @@
   <div class="app-container">
     <div class="marquee-bar">
       <div class="marquee-track">
-        🎙️ P2P Voice & Chat — Real-time peer-to-peer voice calling and messaging app • Created by Jay Sedan •
+        🎙️ P2P Voice & Chat — Real-time peer-to-peer voice calling at messaging app • Ginawa ni Jay Sedan •
       </div>
     </div>
 
@@ -427,12 +417,8 @@
         <div>Your ID: <span id="myId">Connecting...</span></div>
         <div class="id-actions">
           <button type="button" class="btn-copy" onclick="copyId()">Copy</button>
-          <button type="button" class="btn-reset" onclick="resetConnection(true)" title="Generate New ID">↻</button>
+          <button type="button" class="btn-reset" onclick="resetConnection(true)" title="New ID">↻</button>
         </div>
-      </div>
-      <div class="connect-row">
-        <input type="text" id="displayNameInput" placeholder="Set permanent display name..." maxlength="32" onkeypress="handleNameKeyPress(event)" />
-        <button type="button" class="btn-save-name" onclick="savePermanentName()">Save</button>
       </div>
       <div class="connect-row">
         <input type="text" id="remoteIdInput" placeholder="Paste friend's ID here..." />
@@ -446,7 +432,7 @@
         <span class="online-count" id="onlineCount">0 online</span>
       </div>
       <div class="online-list" id="onlineList">
-        <div class="online-empty">No other users online right now.</div>
+        <div class="online-empty">Walang ibang online pa sa ngayon.</div>
       </div>
     </div>
 
@@ -458,7 +444,7 @@
     </div>
 
     <div class="chat-box" id="chatBox">
-      <div class="message system">Connecting to server (if sleeping, please wait up to ~50s)...</div>
+      <div class="message system">Kumokonekta sa server (kung naka-sleep, hintayin ng hanggang ~50s)...</div>
     </div>
 
     <!-- Long-Press Menu Bar -->
@@ -488,7 +474,7 @@
     <div class="call-modal-backdrop" id="incomingCallModal">
       <div class="call-modal">
         <h2>📞 Incoming Voice Call</h2>
-        <p id="incomingCallerText">Someone is calling you...</p>
+        <p id="incomingCallerText">May tumatawag sa'yo...</p>
         <div class="call-modal-actions">
           <button type="button" class="btn-answer" id="answerCallBtn" onclick="answerIncomingCall()">Answer</button>
           <button type="button" class="btn-decline" id="declineCallBtn" onclick="declineIncomingCall()">Decline</button>
@@ -501,13 +487,11 @@
 
   <script>
     const STORAGE_ID_KEY = 'p2p_persistent_peer_id_v1';
-    const STORAGE_NAME_KEY = 'p2p_persistent_user_name_v1';
     const rtcConfig = {
       iceServers: [
         { urls: 'stun:stun.l.google.com:19302' },
         { urls: 'stun:stun1.l.google.com:19302' },
         { urls: 'stun:stun2.l.google.com:19302' },
-        { urls: 'stun:stun3.l.google.com:19302' },
         { urls: 'stun:stun.services.mozilla.com' },
         {
           urls: [
@@ -519,14 +503,13 @@
           credential: 'openrelayproject'
         }
       ],
-      iceCandidatePoolSize: 6
+      iceCandidatePoolSize: 4
     };
 
     let socket = null;
     let pc = null;
     let dataChannel = null;
     let remoteId = null;
-    let relayChatActive = false;
     let localStream = null;
     let audioSenders = [];
     let isMuted = false;
@@ -535,14 +518,12 @@
     let callEndedByUser = false;
     let pendingCallOffer = null;
     let pendingCallerFrom = null;
-    let latestOnlineUsers = [];
 
     const messagesMap = new Map();
     let selectedMsgForMenu = null;
     let activeReplyTarget = null;
 
     const myIdEl = document.getElementById('myId');
-    const displayNameInput = document.getElementById('displayNameInput');
     const statusBadge = document.getElementById('statusBadge');
     const onlineListEl = document.getElementById('onlineList');
     const onlineCountEl = document.getElementById('onlineCount');
@@ -585,56 +566,6 @@
       return id;
     }
 
-    function getPersistentName() {
-      const saved = localStorage.getItem(STORAGE_NAME_KEY);
-      return saved && saved.trim() ? saved.trim() : '';
-    }
-
-    function getEffectiveDisplayName() {
-      return getPersistentName() || getPersistentId(false);
-    }
-
-    function loadSavedNameIntoInput() {
-      const savedName = getPersistentName();
-      if (savedName) {
-        displayNameInput.value = savedName;
-      }
-    }
-
-    function savePermanentName() {
-      const cleaned = displayNameInput.value.trim().slice(0, 32);
-      if (!cleaned) {
-        localStorage.removeItem(STORAGE_NAME_KEY);
-        displayNameInput.value = '';
-        addSystemMessage('Permanent name cleared. Using Peer ID as display name.');
-      } else {
-        localStorage.setItem(STORAGE_NAME_KEY, cleaned);
-        displayNameInput.value = cleaned;
-        addSystemMessage('Permanent name saved: ' + cleaned);
-      }
-
-      if (socket && socket.connected) {
-        socket.emit('register', {
-          id: getPersistentId(false),
-          name: getEffectiveDisplayName()
-        });
-      }
-      renderOnlineUsers(latestOnlineUsers);
-    }
-
-    function handleNameKeyPress(e) {
-      if (e.key === 'Enter') savePermanentName();
-    }
-
-    function findPeerLabel(peerId) {
-      if (!peerId) return 'Peer';
-      const match = latestOnlineUsers.find(u => u && u.id === peerId);
-      if (match && match.name && match.name !== peerId) {
-        return `${match.name} (${peerId})`;
-      }
-      return match?.name || peerId;
-    }
-
     function setBadge(cls, text) {
       statusBadge.className = 'status-badge ' + (cls || '');
       statusBadge.textContent = text;
@@ -651,7 +582,7 @@
     function showLongPressMenu(msgObj) {
       if (!msgObj || msgObj.unsent) return;
       selectedMsgForMenu = msgObj;
-      longPressPreview.textContent = `${msgObj.sender === 'me' ? 'You' : 'Peer'}: "${msgObj.text}"`;
+      longPressPreview.textContent = `${msgObj.sender === 'me' ? 'Ikaw' : 'Kausap'}: "${msgObj.text}"`;
       actionUnsendBtn.style.display = msgObj.sender === 'me' ? 'inline-block' : 'none';
       longPressBar.classList.add('show');
     }
@@ -665,10 +596,10 @@
       if (!msgObj || msgObj.unsent) return;
       activeReplyTarget = {
         id: msgObj.id,
-        senderLabel: msgObj.sender === 'me' ? 'You' : 'Peer',
+        senderLabel: msgObj.sender === 'me' ? 'Ikaw' : 'Kausap',
         text: msgObj.text
       };
-      replyBannerText.textContent = `Replying to ${activeReplyTarget.senderLabel}: "${activeReplyTarget.text}"`;
+      replyBannerText.textContent = `Reply kay ${activeReplyTarget.senderLabel}: "${activeReplyTarget.text}"`;
       replyBanner.classList.add('show');
       messageInput.focus();
     }
@@ -693,7 +624,7 @@
       entry.bubbleEl.classList.add('unsent');
       entry.bubbleEl.innerHTML = '';
       const unsentSpan = document.createElement('span');
-      unsentSpan.textContent = `Message unsent by ${byLabel}`;
+      unsentSpan.textContent = `Na-unsend ni ${byLabel} ang mensahe`;
       entry.bubbleEl.appendChild(unsentSpan);
       if (selectedMsgForMenu && selectedMsgForMenu.id === msgId) {
         hideLongPressMenu();
@@ -703,23 +634,14 @@
       }
     }
 
-    function sendChatPayload(payloadObj) {
-      const serialized = JSON.stringify(payloadObj);
-      if (dataChannel && dataChannel.readyState === 'open') {
-        dataChannel.send(serialized);
-        return;
-      }
-      if (remoteId && socket && socket.connected) {
-        socket.emit('relay-chat', { to: remoteId, payload: payloadObj });
-      }
-    }
-
     function triggerUnsendFromMenu() {
       if (!selectedMsgForMenu || selectedMsgForMenu.sender !== 'me') return;
       const targetId = selectedMsgForMenu.id;
       hideLongPressMenu();
-      applyUnsendToMessage(targetId, 'You');
-      sendChatPayload({ kind: 'unsend', id: targetId });
+      applyUnsendToMessage(targetId, 'Ikaw');
+      if (dataChannel && dataChannel.readyState === 'open') {
+        dataChannel.send(JSON.stringify({ kind: 'unsend', id: targetId }));
+      }
     }
 
     function attachLongPress(bubbleEl, msgObj) {
@@ -754,7 +676,7 @@
 
       const tag = document.createElement('span');
       tag.className = 'sender-tag';
-      tag.textContent = sender === 'me' ? 'You' : 'Peer';
+      tag.textContent = sender === 'me' ? 'Ikaw' : 'Kausap';
 
       const div = document.createElement('div');
       div.className = `message ${sender}`;
@@ -789,60 +711,21 @@
       return record;
     }
 
-    function handleIncomingChatPayload(payload, senderPeerId = null) {
-      if (senderPeerId && !remoteId) {
-        remoteId = senderPeerId;
-      }
-      if (!relayChatActive) {
-        relayChatActive = true;
-        setBadge('connected', 'Connected');
-        setChatEnabled(true);
-      }
-
-      if (payload && payload.kind === 'chat') {
-        const incomingReply = payload.replyTo
-          ? {
-              id: payload.replyTo.id,
-              senderLabel: payload.replyTo.senderLabel === 'You' ? 'Peer' : 'You',
-              text: payload.replyTo.text
-            }
-          : null;
-        addMessage({
-          id: payload.id,
-          text: payload.text,
-          sender: 'peer',
-          replyTo: incomingReply
-        });
-        return;
-      }
-
-      if (payload && payload.kind === 'unsend' && payload.id) {
-        applyUnsendToMessage(payload.id, 'Peer');
-        return;
-      }
-
-      addMessage({ text: String(payload), sender: 'peer' });
-    }
-
     function renderOnlineUsers(users) {
-      latestOnlineUsers = Array.isArray(users) ? users : [];
       const myCurrentId = getPersistentId(false);
-      const others = latestOnlineUsers.filter(u => u && u.id && u.id !== myCurrentId);
+      const others = (Array.isArray(users) ? users : []).filter(id => id && id !== myCurrentId);
       onlineCountEl.textContent = `${others.length} online`;
 
       onlineListEl.innerHTML = '';
       if (others.length === 0) {
         const empty = document.createElement('div');
         empty.className = 'online-empty';
-        empty.textContent = 'No other users online right now.';
+        empty.textContent = 'Walang ibang online pa sa ngayon.';
         onlineListEl.appendChild(empty);
         return;
       }
 
-      others.forEach((userObj) => {
-        const peerId = userObj.id;
-        const userName = userObj.name || peerId;
-
+      others.forEach((peerId) => {
         const row = document.createElement('div');
         row.className = 'online-item';
 
@@ -852,16 +735,16 @@
         const dot = document.createElement('span');
         dot.className = 'online-dot';
 
-        const nameSpan = document.createElement('span');
-        nameSpan.className = 'online-name';
-        nameSpan.textContent = userName;
+        const label = document.createElement('span');
+        label.className = 'online-label';
+        label.textContent = 'Online:';
 
         const idSpan = document.createElement('span');
         idSpan.className = 'online-id';
-        idSpan.textContent = `(${peerId})`;
+        idSpan.textContent = peerId;
 
         info.appendChild(dot);
-        info.appendChild(nameSpan);
+        info.appendChild(label);
         info.appendChild(idSpan);
 
         const actions = document.createElement('div');
@@ -873,7 +756,7 @@
         copyBtn.textContent = 'Copy';
         copyBtn.onclick = () => {
           navigator.clipboard?.writeText(peerId).catch(() => {});
-          addSystemMessage('Copied ID for ' + userName + ': ' + peerId);
+          addSystemMessage('Copied online ID: ' + peerId);
         };
 
         const fillBtn = document.createElement('button');
@@ -882,7 +765,7 @@
         fillBtn.textContent = 'Paste';
         fillBtn.onclick = () => {
           remoteIdInput.value = peerId;
-          addSystemMessage('Pasted ID for ' + userName + ': ' + peerId);
+          addSystemMessage('Na-paste ang ID: ' + peerId);
         };
 
         actions.appendChild(copyBtn);
@@ -895,8 +778,7 @@
     }
 
     function showIncomingCallModal(fromId) {
-      const callerLabel = findPeerLabel(fromId);
-      incomingCallerText.textContent = `${callerLabel} is calling you. Do you want to answer?`;
+      incomingCallerText.textContent = `Tumatawag si ${fromId}... Sasagutin mo ba?`;
       incomingCallModal.classList.add('show');
     }
 
@@ -907,8 +789,8 @@
     }
 
     function syncCallButtons() {
-      const chatReady = relayChatActive || Boolean(dataChannel && dataChannel.readyState === 'open');
-      callBtn.disabled = !chatReady || inCall;
+      const chatOpen = Boolean(dataChannel && dataChannel.readyState === 'open');
+      callBtn.disabled = !chatOpen || inCall;
       muteBtn.disabled = !inCall || !localStream;
       hangupBtn.disabled = !inCall;
     }
@@ -945,7 +827,7 @@
       if (remoteAudio.srcObject) {
         remoteAudio.play().catch(() => {});
       }
-      addSystemMessage(isSpeakerOn ? 'Loudspeaker enabled.' : 'Switched to earpiece / normal audio.');
+      addSystemMessage(isSpeakerOn ? 'Naka-on na ang Loudspeaker.' : 'Naka-switch sa Earpiece / normal audio.');
     }
 
     async function promptMediaOnLoad() {
@@ -954,9 +836,9 @@
       try {
         const tempStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
         tempStream.getTracks().forEach(t => t.stop());
-        addSystemMessage('Microphone access granted and speaker audio ready.');
+        addSystemMessage('Na-allow ang microphone at handa ang speaker audio.');
       } catch (_) {
-        addSystemMessage('Please allow microphone permission in your browser to use voice calls.');
+        addSystemMessage('I-allow ang mic permission sa browser para makapag-voice call.');
       }
     }
 
@@ -972,24 +854,17 @@
 
       socket.on('connect', () => {
         myIdEl.textContent = peerId;
-        socket.emit('register', {
-          id: peerId,
-          name: getEffectiveDisplayName()
-        });
-        if (relayChatActive || (dataChannel && dataChannel.readyState === 'open')) {
+        socket.emit('register', peerId);
+        if (dataChannel && dataChannel.readyState === 'open') {
           setBadge('connected', 'Connected');
         } else {
           setBadge('ready', 'Ready');
         }
-        addSystemMessage('Ready! You can now share your ID.');
+        addSystemMessage('Ready! Pwede mo nang i-share ang ID mo.');
       });
 
       socket.on('online-users', (users) => {
         renderOnlineUsers(users);
-      });
-
-      socket.on('relay-chat', ({ from, payload }) => {
-        handleIncomingChatPayload(payload, from);
       });
 
       socket.on('disconnect', () => {
@@ -1026,19 +901,19 @@
           }
           inCall = true;
           syncCallButtons();
-          addSystemMessage('🎙️ Voice call answered!');
+          addSystemMessage('🎙️ Sinagot ng kausap ang voice call!');
           return;
         }
 
         if (data.type === 'call-declined') {
           cleanupCall();
-          addSystemMessage('Voice call was declined.');
+          addSystemMessage('Tinanggihan ng kausap ang voice call.');
           return;
         }
 
         if (data.type === 'end-call') {
           cleanupCall();
-          addSystemMessage('Voice call ended by peer.');
+          addSystemMessage('Binaba ng kausap ang voice call.');
           return;
         }
 
@@ -1067,22 +942,12 @@
         }
       };
 
-      pc.onconnectionstatechange = () => {
-        if (!pc) return;
-        if (pc.connectionState === 'connected') {
-          setBadge('connected', 'Connected');
-          setChatEnabled(true);
-        } else if (pc.connectionState === 'failed' && relayChatActive) {
-          addSystemMessage('Relay chat active (direct P2P audio restricted by network).');
-        }
-      };
-
       pc.ontrack = async (event) => {
         if (callEndedByUser) return;
         remoteAudio.srcObject = event.streams[0];
         await applySpeakerMode();
         remoteAudio.play().catch(() => {
-          addSystemMessage('Tap the screen if audio playback is muted.');
+          addSystemMessage('I-tap ang screen kung naka-mute ang audio playback.');
         });
         inCall = true;
         addSystemMessage('🎙️ Voice call active!');
@@ -1104,27 +969,44 @@
       dataChannel.onopen = () => {
         setBadge('connected', 'Connected');
         setChatEnabled(true);
-        addSystemMessage('Connected! You can now chat and make voice calls.');
+        addSystemMessage('Connected! Pwede na kayong mag-chat at mag-voice call.');
       };
 
       dataChannel.onmessage = (event) => {
         try {
           const payload = JSON.parse(event.data);
-          handleIncomingChatPayload(payload, remoteId);
-        } catch (_) {
-          handleIncomingChatPayload(String(event.data), remoteId);
-        }
+          if (payload && payload.kind === 'chat') {
+            const incomingReply = payload.replyTo
+              ? {
+                  id: payload.replyTo.id,
+                  senderLabel: payload.replyTo.senderLabel === 'Ikaw' ? 'Kausap' : 'Ikaw',
+                  text: payload.replyTo.text
+                }
+              : null;
+            addMessage({
+              id: payload.id,
+              text: payload.text,
+              sender: 'peer',
+              replyTo: incomingReply
+            });
+            return;
+          }
+          if (payload && payload.kind === 'unsend' && payload.id) {
+            applyUnsendToMessage(payload.id, 'Kausap');
+            return;
+          }
+        } catch (_) {}
+
+        addMessage({ text: String(event.data), sender: 'peer' });
       };
 
       dataChannel.onclose = () => {
-        if (!relayChatActive) {
-          setChatEnabled(false);
-          cleanupCall();
-          hideLongPressMenu();
-          clearActiveReply();
-          setBadge('ready', 'Ready');
-          addSystemMessage('Connection to peer closed.');
-        }
+        setChatEnabled(false);
+        cleanupCall();
+        hideLongPressMenu();
+        clearActiveReply();
+        setBadge('ready', 'Ready');
+        addSystemMessage('Naputol ang koneksyon sa kausap.');
       };
     }
 
@@ -1136,15 +1018,12 @@
 
     async function connectToPeer() {
       const targetId = remoteIdInput.value.trim();
-      if (!targetId) return alert("Please enter your friend's ID first.");
-      if (targetId === getPersistentId(false)) return alert('You cannot connect to your own ID.');
-      if (!socket || !socket.connected) return alert('Not connected to the server yet.');
+      if (!targetId) return alert('Ilagay muna ang ID ng kausap mo.');
+      if (targetId === getPersistentId(false)) return alert('Hindi mo pwedeng i-connect ang sarili mong ID.');
+      if (!socket || !socket.connected) return alert('Hindi pa konektado sa server.');
 
       remoteId = targetId;
-      relayChatActive = true;
-      setBadge('connected', 'Connected');
-      setChatEnabled(true);
-      addSystemMessage('Connecting to ' + findPeerLabel(targetId) + '...');
+      addSystemMessage('Kumokonekta sa ' + targetId + '...');
       createPeerConnection(true);
 
       const offer = await pc.createOffer();
@@ -1154,9 +1033,7 @@
 
     function sendMessage() {
       const text = messageInput.value.trim();
-      if (!text) return;
-      const canSend = (dataChannel && dataChannel.readyState === 'open') || (relayChatActive && remoteId && socket && socket.connected);
-      if (!canSend) return;
+      if (!text || !dataChannel || dataChannel.readyState !== 'open') return;
 
       const msgId = 'msg-' + Date.now() + '-' + Math.random().toString(36).substring(2, 7);
       const replyPayload = activeReplyTarget ? { ...activeReplyTarget } : null;
@@ -1168,12 +1045,12 @@
         replyTo: replyPayload
       });
 
-      sendChatPayload({
+      dataChannel.send(JSON.stringify({
         kind: 'chat',
         id: msgId,
         text,
         replyTo: replyPayload
-      });
+      }));
 
       messageInput.value = '';
       clearActiveReply();
@@ -1198,10 +1075,10 @@
         inCall = true;
         syncCallButtons();
         socket.emit('signal', { to: remoteId, data: { type: 'call-offer', offer: pc.localDescription } });
-        addSystemMessage('Calling ' + findPeerLabel(remoteId) + '...');
+        addSystemMessage('Tumatawag...');
       } catch (_) {
         cleanupCall();
-        addSystemMessage('Unable to access microphone. Please allow mic permission.');
+        addSystemMessage('Hindi ma-access ang microphone. I-allow ang mic permission.');
       }
     }
 
@@ -1231,10 +1108,10 @@
         }
         inCall = true;
         syncCallButtons();
-        addSystemMessage('Answered voice call from ' + findPeerLabel(callerId) + '.');
+        addSystemMessage('Sinagot mo ang voice call.');
       } catch (_) {
         cleanupCall();
-        addSystemMessage('Unable to access microphone. Please allow mic permission.');
+        addSystemMessage('Hindi ma-access ang microphone. I-allow ang mic permission.');
       }
     }
 
@@ -1244,7 +1121,7 @@
       if (callerId && socket && socket.connected) {
         socket.emit('signal', { to: callerId, data: { type: 'call-declined' } });
       }
-      addSystemMessage('Declined incoming voice call.');
+      addSystemMessage('Tinanggihan mo ang voice call.');
     }
 
     function toggleMute() {
@@ -1260,7 +1137,7 @@
         socket.emit('signal', { to: remoteId, data: { type: 'end-call' } });
       }
       cleanupCall();
-      addSystemMessage('Voice call ended.');
+      addSystemMessage('Natapos ang voice call.');
     }
 
     function cleanupCall() {
@@ -1298,7 +1175,6 @@
         return;
       }
       if (pc) { pc.close(); pc = null; }
-      relayChatActive = false;
       cleanupCall();
       setChatEnabled(false);
       initSocket(forceNew);
@@ -1311,7 +1187,6 @@
       addSystemMessage('Copied ID: ' + idText);
     }
 
-    loadSavedNameIntoInput();
     initSocket(false);
     promptMediaOnLoad();
   </script>
