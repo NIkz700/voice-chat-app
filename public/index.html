@@ -492,6 +492,7 @@
         { urls: 'stun:stun.l.google.com:19302' },
         { urls: 'stun:stun1.l.google.com:19302' },
         { urls: 'stun:stun2.l.google.com:19302' },
+        { urls: 'stun:stun3.l.google.com:19302' },
         { urls: 'stun:stun.services.mozilla.com' },
         {
           urls: [
@@ -503,13 +504,14 @@
           credential: 'openrelayproject'
         }
       ],
-      iceCandidatePoolSize: 4
+      iceCandidatePoolSize: 6
     };
 
     let socket = null;
     let pc = null;
     let dataChannel = null;
     let remoteId = null;
+    let relayChatActive = false;
     let localStream = null;
     let audioSenders = [];
     let isMuted = false;
@@ -634,14 +636,23 @@
       }
     }
 
+    function sendChatPayload(payloadObj) {
+      const serialized = JSON.stringify(payloadObj);
+      if (dataChannel && dataChannel.readyState === 'open') {
+        dataChannel.send(serialized);
+        return;
+      }
+      if (remoteId && socket && socket.connected) {
+        socket.emit('relay-chat', { to: remoteId, payload: payloadObj });
+      }
+    }
+
     function triggerUnsendFromMenu() {
       if (!selectedMsgForMenu || selectedMsgForMenu.sender !== 'me') return;
       const targetId = selectedMsgForMenu.id;
       hideLongPressMenu();
       applyUnsendToMessage(targetId, 'Ikaw');
-      if (dataChannel && dataChannel.readyState === 'open') {
-        dataChannel.send(JSON.stringify({ kind: 'unsend', id: targetId }));
-      }
+      sendChatPayload({ kind: 'unsend', id: targetId });
     }
 
     function attachLongPress(bubbleEl, msgObj) {
@@ -709,6 +720,41 @@
       chatBox.appendChild(wrapper);
       chatBox.scrollTop = chatBox.scrollHeight;
       return record;
+    }
+
+    function handleIncomingChatPayload(payload, senderPeerId = null) {
+      if (senderPeerId && !remoteId) {
+        remoteId = senderPeerId;
+      }
+      if (!relayChatActive) {
+        relayChatActive = true;
+        setBadge('connected', 'Connected');
+        setChatEnabled(true);
+      }
+
+      if (payload && payload.kind === 'chat') {
+        const incomingReply = payload.replyTo
+          ? {
+              id: payload.replyTo.id,
+              senderLabel: payload.replyTo.senderLabel === 'Ikaw' ? 'Kausap' : 'Ikaw',
+              text: payload.replyTo.text
+            }
+          : null;
+        addMessage({
+          id: payload.id,
+          text: payload.text,
+          sender: 'peer',
+          replyTo: incomingReply
+        });
+        return;
+      }
+
+      if (payload && payload.kind === 'unsend' && payload.id) {
+        applyUnsendToMessage(payload.id, 'Kausap');
+        return;
+      }
+
+      addMessage({ text: String(payload), sender: 'peer' });
     }
 
     function renderOnlineUsers(users) {
@@ -789,8 +835,8 @@
     }
 
     function syncCallButtons() {
-      const chatOpen = Boolean(dataChannel && dataChannel.readyState === 'open');
-      callBtn.disabled = !chatOpen || inCall;
+      const chatReady = relayChatActive || Boolean(dataChannel && dataChannel.readyState === 'open');
+      callBtn.disabled = !chatReady || inCall;
       muteBtn.disabled = !inCall || !localStream;
       hangupBtn.disabled = !inCall;
     }
@@ -855,7 +901,7 @@
       socket.on('connect', () => {
         myIdEl.textContent = peerId;
         socket.emit('register', peerId);
-        if (dataChannel && dataChannel.readyState === 'open') {
+        if (relayChatActive || (dataChannel && dataChannel.readyState === 'open')) {
           setBadge('connected', 'Connected');
         } else {
           setBadge('ready', 'Ready');
@@ -865,6 +911,10 @@
 
       socket.on('online-users', (users) => {
         renderOnlineUsers(users);
+      });
+
+      socket.on('relay-chat', ({ from, payload }) => {
+        handleIncomingChatPayload(payload, from);
       });
 
       socket.on('disconnect', () => {
@@ -942,6 +992,16 @@
         }
       };
 
+      pc.onconnectionstatechange = () => {
+        if (!pc) return;
+        if (pc.connectionState === 'connected') {
+          setBadge('connected', 'Connected');
+          setChatEnabled(true);
+        } else if (pc.connectionState === 'failed' && relayChatActive) {
+          addSystemMessage('Naka-active ang relay chat (naka-restrict ang P2P audio sa network).');
+        }
+      };
+
       pc.ontrack = async (event) => {
         if (callEndedByUser) return;
         remoteAudio.srcObject = event.streams[0];
@@ -975,38 +1035,21 @@
       dataChannel.onmessage = (event) => {
         try {
           const payload = JSON.parse(event.data);
-          if (payload && payload.kind === 'chat') {
-            const incomingReply = payload.replyTo
-              ? {
-                  id: payload.replyTo.id,
-                  senderLabel: payload.replyTo.senderLabel === 'Ikaw' ? 'Kausap' : 'Ikaw',
-                  text: payload.replyTo.text
-                }
-              : null;
-            addMessage({
-              id: payload.id,
-              text: payload.text,
-              sender: 'peer',
-              replyTo: incomingReply
-            });
-            return;
-          }
-          if (payload && payload.kind === 'unsend' && payload.id) {
-            applyUnsendToMessage(payload.id, 'Kausap');
-            return;
-          }
-        } catch (_) {}
-
-        addMessage({ text: String(event.data), sender: 'peer' });
+          handleIncomingChatPayload(payload, remoteId);
+        } catch (_) {
+          handleIncomingChatPayload(String(event.data), remoteId);
+        }
       };
 
       dataChannel.onclose = () => {
-        setChatEnabled(false);
-        cleanupCall();
-        hideLongPressMenu();
-        clearActiveReply();
-        setBadge('ready', 'Ready');
-        addSystemMessage('Naputol ang koneksyon sa kausap.');
+        if (!relayChatActive) {
+          setChatEnabled(false);
+          cleanupCall();
+          hideLongPressMenu();
+          clearActiveReply();
+          setBadge('ready', 'Ready');
+          addSystemMessage('Naputol ang koneksyon sa kausap.');
+        }
       };
     }
 
@@ -1023,7 +1066,10 @@
       if (!socket || !socket.connected) return alert('Hindi pa konektado sa server.');
 
       remoteId = targetId;
-      addSystemMessage('Kumokonekta sa ' + targetId + '...');
+      relayChatActive = true;
+      setBadge('connected', 'Connected');
+      setChatEnabled(true);
+      addSystemMessage('Kumokonekta sa ' + targetId + ' (chat ready via relay + P2P)...');
       createPeerConnection(true);
 
       const offer = await pc.createOffer();
@@ -1033,7 +1079,9 @@
 
     function sendMessage() {
       const text = messageInput.value.trim();
-      if (!text || !dataChannel || dataChannel.readyState !== 'open') return;
+      if (!text) return;
+      const canSend = (dataChannel && dataChannel.readyState === 'open') || (relayChatActive && remoteId && socket && socket.connected);
+      if (!canSend) return;
 
       const msgId = 'msg-' + Date.now() + '-' + Math.random().toString(36).substring(2, 7);
       const replyPayload = activeReplyTarget ? { ...activeReplyTarget } : null;
@@ -1045,12 +1093,12 @@
         replyTo: replyPayload
       });
 
-      dataChannel.send(JSON.stringify({
+      sendChatPayload({
         kind: 'chat',
         id: msgId,
         text,
         replyTo: replyPayload
-      }));
+      });
 
       messageInput.value = '';
       clearActiveReply();
@@ -1175,6 +1223,7 @@
         return;
       }
       if (pc) { pc.close(); pc = null; }
+      relayChatActive = false;
       cleanupCall();
       setChatEnabled(false);
       initSocket(forceNew);
