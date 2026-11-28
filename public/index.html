@@ -503,10 +503,11 @@
     let isMuted = false;
     let isSpeakerOn = true;
     let inCall = false;
+    let callEndedByUser = false;
     let pendingCallOffer = null;
     let pendingCallerFrom = null;
 
-    const messagesMap = new Map(); // msgId -> { id, text, sender, replyTo, unsent, bubbleEl, textEl }
+    const messagesMap = new Map();
     let selectedMsgForMenu = null;
     let activeReplyTarget = null;
 
@@ -874,6 +875,7 @@
         if (!pc) createPeerConnection(false);
 
         if (data.type === 'call-offer') {
+          callEndedByUser = false;
           pendingCallerFrom = from;
           pendingCallOffer = data.offer;
           showIncomingCallModal(from);
@@ -881,6 +883,7 @@
         }
 
         if (data.type === 'call-answer') {
+          if (callEndedByUser) return;
           if (data.answer) {
             await pc.setRemoteDescription(new RTCSessionDescription(data.answer));
           }
@@ -928,6 +931,7 @@
       };
 
       pc.ontrack = async (event) => {
+        if (callEndedByUser) return;
         remoteAudio.srcObject = event.streams[0];
         await applySpeakerMode();
         remoteAudio.play().catch(() => {
@@ -1047,6 +1051,7 @@
     async function startVoiceCall() {
       if (!pc || !remoteId || !socket || !socket.connected) return;
       try {
+        callEndedByUser = false;
         localStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
         audioSenders = [];
         localStream.getTracks().forEach(track => {
@@ -1071,6 +1076,7 @@
       hideIncomingCallModal();
 
       if (!callerId) return;
+      callEndedByUser = false;
       remoteId = callerId;
       if (!pc) createPeerConnection(false);
 
@@ -1114,6 +1120,7 @@
     }
 
     function endCall() {
+      callEndedByUser = true;
       if (remoteId && socket && socket.connected) {
         socket.emit('signal', { to: remoteId, data: { type: 'end-call' } });
       }
@@ -1123,19 +1130,29 @@
 
     function cleanupCall() {
       hideIncomingCallModal();
+      inCall = false;
+      isMuted = false;
+
       if (localStream) {
-        localStream.getTracks().forEach(t => t.stop());
+        localStream.getTracks().forEach(t => {
+          try { t.stop(); } catch (_) {}
+        });
         localStream = null;
       }
-      if (pc && audioSenders.length > 0) {
-        audioSenders.forEach(sender => {
-          try { pc.removeTrack(sender); } catch (_) {}
-        });
+
+      if (pc) {
+        try {
+          pc.getSenders().forEach(sender => {
+            if (sender && sender.track && sender.track.kind === 'audio') {
+              pc.removeTrack(sender);
+            }
+          });
+        } catch (_) {}
       }
+
       audioSenders = [];
+      remoteAudio.pause();
       remoteAudio.srcObject = null;
-      isMuted = false;
-      inCall = false;
       muteBtn.textContent = '🎤 Mute';
       syncCallButtons();
     }
