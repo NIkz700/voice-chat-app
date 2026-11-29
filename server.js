@@ -1,4 +1,4 @@
-const path = require('path');
+lconst path = require('path');
 const http = require('http');
 const express = require('express');
 const { Server } = require('socket.io');
@@ -57,7 +57,7 @@ io.on('connection', (socket) => {
     }
   });
 
-  // Fallback audio relay para sa mahigpit na mobile data / NAT networks
+  // Low-latency continuous PCM audio frame relay
   socket.on('relay-audio', ({ to, chunk }) => {
     if (to && chunk) {
       io.to(to).emit('relay-audio', { from: socket.id, chunk });
