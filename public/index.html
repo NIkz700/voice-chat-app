@@ -502,6 +502,7 @@
   <script>
     const STORAGE_ID_KEY = 'p2p_persistent_peer_id_v1';
     const STORAGE_NAME_KEY = 'p2p_persistent_user_name_v1';
+    const PCM_SAMPLE_RATE = 16000;
 
     const rtcConfig = {
       iceServers: [
@@ -540,13 +541,18 @@
     let latestOnlineUsers = [];
     let keepAliveCtx = null;
 
-    // ICE candidate buffer + WebRTC / Relay audio fallback states
+    // ICE candidate buffer + smooth continuous PCM relay audio engine
     let pendingIceCandidates = [];
     let directAudioConnected = false;
-    let mediaRecorder = null;
-    let audioRelayTimer = null;
-    let audioQueue = [];
-    let isPlayingRelayChunk = false;
+
+    let captureCtx = null;
+    let captureSource = null;
+    let captureProcessor = null;
+    let captureGain = null;
+
+    let playbackCtx = null;
+    let playbackGain = null;
+    let nextPlaybackTime = 0;
 
     const messagesMap = new Map();
     let selectedMsgForMenu = null;
@@ -637,109 +643,161 @@
       }
     }
 
-    function startRelayAudioSender() {
-      stopRelayAudioSender();
-      if (!localStream || typeof MediaRecorder === 'undefined') return;
+    function downsampleToInt16(float32Array, inputSampleRate, targetSampleRate) {
+      if (inputSampleRate <= targetSampleRate) {
+        const out = new Int16Array(float32Array.length);
+        for (let i = 0; i < float32Array.length; i++) {
+          const s = Math.max(-1, Math.min(1, float32Array[i]));
+          out[i] = s < 0 ? s * 0x8000 : s * 0x7fff;
+        }
+        return out;
+      }
 
-      const mimeOptions = [
-        'audio/webm;codecs=opus',
-        'audio/webm',
-        'audio/ogg;codecs=opus',
-        'audio/mp4'
-      ];
-      const chosenMime = mimeOptions.find(t => MediaRecorder.isTypeSupported(t)) || '';
+      const ratio = inputSampleRate / targetSampleRate;
+      const newLength = Math.floor(float32Array.length / ratio);
+      const out = new Int16Array(newLength);
+      let pos = 0;
 
-      const cycleRecorder = () => {
-        if (!inCall || isMuted || !localStream || !remoteId || !socket || !socket.connected) return;
-        if (directAudioConnected) return;
-
-        try {
-          const recorder = chosenMime
-            ? new MediaRecorder(localStream, { mimeType: chosenMime })
-            : new MediaRecorder(localStream);
-
-          const chunks = [];
-          recorder.ondataavailable = (ev) => {
-            if (ev.data && ev.data.size > 0) {
-              chunks.push(ev.data);
-            }
-          };
-
-          recorder.onstop = async () => {
-            if (directAudioConnected || isMuted || !inCall || chunks.length === 0) return;
-            const blob = new Blob(chunks, { type: recorder.mimeType || 'audio/webm' });
-            const buffer = await blob.arrayBuffer();
-            if (buffer.byteLength > 0 && buffer.byteLength < 250000 && remoteId && socket?.connected) {
-              socket.emit('relay-audio', {
-                to: remoteId,
-                chunk: {
-                  mimeType: recorder.mimeType || 'audio/webm',
-                  data: buffer
-                }
-              });
-            }
-          };
-
-          recorder.start();
-          mediaRecorder = recorder;
-
-          setTimeout(() => {
-            if (recorder.state === 'recording') {
-              try { recorder.stop(); } catch (_) {}
-            }
-          }, 420);
-        } catch (_) {}
-      };
-
-      cycleRecorder();
-      audioRelayTimer = setInterval(cycleRecorder, 450);
+      for (let i = 0; i < newLength; i++) {
+        const nextPos = Math.floor((i + 1) * ratio);
+        let sum = 0;
+        let count = 0;
+        for (let j = pos; j < nextPos && j < float32Array.length; j++) {
+          sum += float32Array[j];
+          count++;
+        }
+        const avg = count > 0 ? sum / count : 0;
+        const s = Math.max(-1, Math.min(1, avg));
+        out[i] = s < 0 ? s * 0x8000 : s * 0x7fff;
+        pos = nextPos;
+      }
+      return out;
     }
 
-    function stopRelayAudioSender() {
-      if (audioRelayTimer) {
-        clearInterval(audioRelayTimer);
-        audioRelayTimer = null;
+    function ensurePlaybackContext() {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtx) return null;
+      if (!playbackCtx) {
+        playbackCtx = new AudioCtx({ sampleRate: PCM_SAMPLE_RATE });
+        playbackGain = playbackCtx.createGain();
+        playbackGain.gain.value = isSpeakerOn ? 1.0 : 0.35;
+        playbackGain.connect(playbackCtx.destination);
+        nextPlaybackTime = playbackCtx.currentTime + 0.04;
       }
-      if (mediaRecorder && mediaRecorder.state !== 'inactive') {
-        try { mediaRecorder.stop(); } catch (_) {}
+      if (playbackCtx.state === 'suspended') {
+        playbackCtx.resume().catch(() => {});
       }
-      mediaRecorder = null;
+      return playbackCtx;
     }
 
-    function playNextRelayAudio() {
-      if (isPlayingRelayChunk || audioQueue.length === 0) return;
-      isPlayingRelayChunk = true;
-      const item = audioQueue.shift();
+    function scheduleRelayPcmFrame(int16Buffer) {
+      if (!int16Buffer || directAudioConnected || !inCall) return;
+      const ctx = ensurePlaybackContext();
+      if (!ctx || !playbackGain) return;
+
+      const pcmInt16 = new Int16Array(int16Buffer);
+      if (pcmInt16.length === 0) return;
+
+      const audioBuffer = ctx.createBuffer(1, pcmInt16.length, PCM_SAMPLE_RATE);
+      const channelData = audioBuffer.getChannelData(0);
+      for (let i = 0; i < pcmInt16.length; i++) {
+        channelData[i] = pcmInt16[i] / 32768;
+      }
+
+      const now = ctx.currentTime;
+      // Reset drift if buffer fell behind or drifted too far ahead
+      if (nextPlaybackTime < now + 0.02 || nextPlaybackTime > now + 0.35) {
+        nextPlaybackTime = now + 0.05;
+      }
+
+      const source = ctx.createBufferSource();
+      source.buffer = audioBuffer;
+      source.connect(playbackGain);
+      source.start(nextPlaybackTime);
+      nextPlaybackTime += audioBuffer.duration;
+    }
+
+    function startRelayAudioStreamer() {
+      stopRelayAudioStreamer();
+      if (!localStream) return;
+
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtx) return;
 
       try {
-        const blob = new Blob([item.data], { type: item.mimeType || 'audio/webm' });
-        const url = URL.createObjectURL(blob);
-        const clip = new Audio(url);
-        clip.volume = isSpeakerOn ? 1.0 : 0.35;
-        clip.onended = () => {
-          URL.revokeObjectURL(url);
-          isPlayingRelayChunk = false;
-          playNextRelayAudio();
+        captureCtx = new AudioCtx();
+        if (captureCtx.state === 'suspended') {
+          captureCtx.resume().catch(() => {});
+        }
+        captureSource = captureCtx.createMediaStreamSource(localStream);
+        // 2048 samples gives smooth low-latency streaming without heavy CPU load
+        captureProcessor = captureCtx.createScriptProcessor(2048, 1, 1);
+        captureGain = captureCtx.createGain();
+        captureGain.gain.value = 0;
+
+        captureProcessor.onaudioprocess = (event) => {
+          if (!inCall || isMuted || directAudioConnected) return;
+          if (!remoteId || !socket || !socket.connected) return;
+
+          const inputData = event.inputBuffer.getChannelData(0);
+          // Simple noise gate to avoid sending pure silence noise on mobile data
+          let peak = 0;
+          for (let i = 0; i < inputData.length; i += 4) {
+            const abs = Math.abs(inputData[i]);
+            if (abs > peak) peak = abs;
+          }
+          if (peak < 0.008) return;
+
+          const pcm16 = downsampleToInt16(inputData, captureCtx.sampleRate, PCM_SAMPLE_RATE);
+          socket.emit('relay-audio', {
+            to: remoteId,
+            chunk: pcm16.buffer
+          });
         };
-        clip.onerror = () => {
-          URL.revokeObjectURL(url);
-          isPlayingRelayChunk = false;
-          playNextRelayAudio();
-        };
-        clip.play().catch(() => {
-          URL.revokeObjectURL(url);
-          isPlayingRelayChunk = false;
-          playNextRelayAudio();
-        });
-      } catch (_) {
-        isPlayingRelayChunk = false;
-        playNextRelayAudio();
+
+        captureSource.connect(captureProcessor);
+        captureProcessor.connect(captureGain);
+        captureGain.connect(captureCtx.destination);
+      } catch (_) {}
+    }
+
+    function stopRelayAudioStreamer() {
+      if (captureProcessor) {
+        try {
+          captureProcessor.disconnect();
+          captureProcessor.onaudioprocess = null;
+        } catch (_) {}
+        captureProcessor = null;
       }
+      if (captureSource) {
+        try { captureSource.disconnect(); } catch (_) {}
+        captureSource = null;
+      }
+      if (captureGain) {
+        try { captureGain.disconnect(); } catch (_) {}
+        captureGain = null;
+      }
+      if (captureCtx) {
+        try { captureCtx.close().catch(() => {}); } catch (_) {}
+        captureCtx = null;
+      }
+      if (playbackCtx) {
+        try { playbackCtx.close().catch(() => {}); } catch (_) {}
+        playbackCtx = null;
+        playbackGain = null;
+      }
+      nextPlaybackTime = 0;
     }
 
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible' && inCall) {
         keepAudioAlive();
+        if (captureCtx && captureCtx.state === 'suspended') {
+          captureCtx.resume().catch(() => {});
+        }
+        if (playbackCtx && playbackCtx.state === 'suspended') {
+          playbackCtx.resume().catch(() => {});
+        }
         if (remoteAudio && remoteAudio.srcObject) {
           remoteAudio.play().catch(() => {});
         }
@@ -1111,7 +1169,11 @@
     }
 
     async function applySpeakerMode() {
-      remoteAudio.volume = isSpeakerOn ? 1.0 : 0.35;
+      const vol = isSpeakerOn ? 1.0 : 0.35;
+      remoteAudio.volume = vol;
+      if (playbackGain) {
+        playbackGain.gain.value = vol;
+      }
       if (isSpeakerOn) {
         speakerBtn.classList.add('loud-active');
         speakerBtn.textContent = '🔊 Speaker';
@@ -1231,12 +1293,10 @@
       });
 
       socket.on('relay-audio', ({ from, chunk }) => {
-        if (callEndedByUser || !inCall || isSpeakerOn === false && remoteAudio.volume === 0) return;
+        if (callEndedByUser || !inCall || directAudioConnected) return;
         if (from && remoteId && from !== remoteId) return;
-        if (!directAudioConnected && chunk && chunk.data) {
-          audioQueue.push(chunk);
-          if (audioQueue.length > 20) audioQueue.shift();
-          playNextRelayAudio();
+        if (chunk) {
+          scheduleRelayPcmFrame(chunk);
         }
       });
 
@@ -1278,7 +1338,7 @@
           keepAudioAlive();
           syncCallButtons();
           if (!directAudioConnected) {
-            startRelayAudioSender();
+            startRelayAudioStreamer();
           }
           addSystemMessage('🎙️ Voice call answered!');
           return;
@@ -1334,15 +1394,16 @@
       pc.oniceconnectionstatechange = () => {
         if (!pc) return;
         if (pc.iceConnectionState === 'connected' || pc.iceConnectionState === 'completed') {
-          directAudioConnected = true;
-          stopRelayAudioSender();
+          if (remoteAudio.srcObject) {
+            directAudioConnected = true;
+          }
         } else if (
           (pc.iceConnectionState === 'failed' || pc.iceConnectionState === 'disconnected') &&
           inCall &&
           !callEndedByUser
         ) {
           directAudioConnected = false;
-          startRelayAudioSender();
+          startRelayAudioStreamer();
           if (typeof pc.restartIce === 'function') {
             try { pc.restartIce(); } catch (_) {}
           }
@@ -1356,23 +1417,23 @@
           setChatEnabled(true);
         } else if ((pc.connectionState === 'failed' || pc.connectionState === 'disconnected') && inCall && !callEndedByUser) {
           directAudioConnected = false;
-          startRelayAudioSender();
-          addSystemMessage('Using fallback voice relay across networks.');
+          startRelayAudioStreamer();
         }
       };
 
       pc.ontrack = async (event) => {
         if (callEndedByUser) return;
-        directAudioConnected = true;
-        stopRelayAudioSender();
         const stream = event.streams && event.streams[0]
           ? event.streams[0]
           : new MediaStream([event.track]);
         remoteAudio.srcObject = stream;
         await applySpeakerMode();
-        remoteAudio.play().catch(() => {
+        try {
+          await remoteAudio.play();
+          directAudioConnected = true;
+        } catch (_) {
           addSystemMessage('Tap the screen if audio playback is muted.');
-        });
+        }
         inCall = true;
         keepAudioAlive();
         addSystemMessage('🎙️ Voice call active!');
@@ -1487,7 +1548,7 @@
 
         inCall = true;
         keepAudioAlive();
-        applySpeakerMode();
+        await applySpeakerMode();
         syncCallButtons();
 
         socket.emit('signal', {
@@ -1495,7 +1556,7 @@
           data: { type: 'call-offer', offer: pc.localDescription }
         });
 
-        startRelayAudioSender();
+        startRelayAudioStreamer();
         addSystemMessage('Calling ' + findPeerLabel(remoteId) + '...');
       } catch (_) {
         cleanupCall();
@@ -1538,7 +1599,7 @@
         keepAudioAlive();
         await applySpeakerMode();
         syncCallButtons();
-        startRelayAudioSender();
+        startRelayAudioStreamer();
         addSystemMessage('Answered voice call from ' + findPeerLabel(callerId) + '.');
       } catch (_) {
         cleanupCall();
@@ -1573,13 +1634,11 @@
 
     function cleanupCall() {
       hideIncomingCallModal();
-      stopRelayAudioSender();
+      stopRelayAudioStreamer();
       stopAudioKeepAlive();
       inCall = false;
       isMuted = false;
       directAudioConnected = false;
-      audioQueue = [];
-      isPlayingRelayChunk = false;
 
       if (localStream) {
         localStream.getTracks().forEach(t => {
