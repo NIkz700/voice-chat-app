@@ -563,6 +563,45 @@
     const replyBanner = document.getElementById('replyBanner');
     const replyBannerText = document.getElementById('replyBannerText');
 
+    function keepAudioAlive() {
+      const silentWav =
+        "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA";
+      let audio = document.getElementById("keepAliveAudio");
+
+      if (!audio) {
+        audio = document.createElement("audio");
+        audio.id = "keepAliveAudio";
+        audio.src = silentWav;
+        audio.loop = true;
+        audio.volume = 0.01;
+        document.body.appendChild(audio);
+      }
+
+      audio.play().catch(() => {});
+
+      if ("mediaSession" in navigator) {
+        navigator.mediaSession.metadata = new MediaMetadata({
+          title: "P2P Voice Active",
+          artist: "Jay Sedan",
+          album: "Live Voice Session"
+        });
+        navigator.mediaSession.playbackState = "playing";
+      }
+    }
+
+    function stopAudioKeepAlive() {
+      const audio = document.getElementById("keepAliveAudio");
+      if (audio) {
+        try {
+          audio.pause();
+          audio.currentTime = 0;
+        } catch (_) {}
+      }
+      if ("mediaSession" in navigator) {
+        navigator.mediaSession.playbackState = "none";
+      }
+    }
+
     document.addEventListener('gesturestart', (e) => e.preventDefault(), { passive: false });
     document.addEventListener('gesturechange', (e) => e.preventDefault(), { passive: false });
     document.addEventListener('gestureend', (e) => e.preventDefault(), { passive: false });
@@ -1025,6 +1064,7 @@
             await pc.setRemoteDescription(new RTCSessionDescription(data.answer));
           }
           inCall = true;
+          keepAudioAlive();
           syncCallButtons();
           addSystemMessage('🎙️ Voice call answered!');
           return;
@@ -1085,6 +1125,7 @@
           addSystemMessage('Tap the screen if audio playback is muted.');
         });
         inCall = true;
+        keepAudioAlive();
         addSystemMessage('🎙️ Voice call active!');
         syncCallButtons();
       };
@@ -1196,6 +1237,7 @@
         const offer = await pc.createOffer();
         await pc.setLocalDescription(offer);
         inCall = true;
+        keepAudioAlive();
         syncCallButtons();
         socket.emit('signal', { to: remoteId, data: { type: 'call-offer', offer: pc.localDescription } });
         addSystemMessage('Calling ' + findPeerLabel(remoteId) + '...');
@@ -1230,6 +1272,7 @@
           socket.emit('signal', { to: callerId, data: { type: 'call-answer', answer: pc.localDescription } });
         }
         inCall = true;
+        keepAudioAlive();
         syncCallButtons();
         addSystemMessage('Answered voice call from ' + findPeerLabel(callerId) + '.');
       } catch (_) {
@@ -1265,6 +1308,7 @@
 
     function cleanupCall() {
       hideIncomingCallModal();
+      stopAudioKeepAlive();
       inCall = false;
       isMuted = false;
 
