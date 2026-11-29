@@ -536,6 +536,7 @@
     let pendingCallOffer = null;
     let pendingCallerFrom = null;
     let latestOnlineUsers = [];
+    let keepAliveCtx = null;
 
     const messagesMap = new Map();
     let selectedMsgForMenu = null;
@@ -573,11 +574,29 @@
         audio.id = "keepAliveAudio";
         audio.src = silentWav;
         audio.loop = true;
-        audio.volume = 0.01;
+        audio.volume = 0.05;
         document.body.appendChild(audio);
       }
 
       audio.play().catch(() => {});
+
+      try {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (AudioCtx) {
+          if (!keepAliveCtx) {
+            keepAliveCtx = new AudioCtx();
+            const osc = keepAliveCtx.createOscillator();
+            const gain = keepAliveCtx.createGain();
+            gain.gain.value = 0.0001;
+            osc.connect(gain);
+            gain.connect(keepAliveCtx.destination);
+            osc.start();
+          }
+          if (keepAliveCtx.state === 'suspended') {
+            keepAliveCtx.resume().catch(() => {});
+          }
+        }
+      } catch (_) {}
 
       if ("mediaSession" in navigator) {
         navigator.mediaSession.metadata = new MediaMetadata({
@@ -597,10 +616,37 @@
           audio.currentTime = 0;
         } catch (_) {}
       }
+      if (keepAliveCtx) {
+        try {
+          keepAliveCtx.close().catch(() => {});
+        } catch (_) {}
+        keepAliveCtx = null;
+      }
       if ("mediaSession" in navigator) {
         navigator.mediaSession.playbackState = "none";
       }
     }
+
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible' && inCall) {
+        keepAudioAlive();
+        if (remoteAudio && remoteAudio.srcObject) {
+          remoteAudio.play().catch(() => {});
+        }
+        if (localStream) {
+          const audioTracks = localStream.getAudioTracks();
+          const deadTracks = audioTracks.filter(t => t.readyState === 'ended');
+          if (deadTracks.length > 0) {
+            addSystemMessage('⚠️ Mic track was stopped by Android while in background.');
+          } else {
+            const anyMuted = audioTracks.some(t => t.muted);
+            if (anyMuted && !isMuted) {
+              addSystemMessage('⚠️ Mic muted by system while in background.');
+            }
+          }
+        }
+      }
+    });
 
     document.addEventListener('gesturestart', (e) => e.preventDefault(), { passive: false });
     document.addEventListener('gesturechange', (e) => e.preventDefault(), { passive: false });
