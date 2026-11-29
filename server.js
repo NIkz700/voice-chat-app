@@ -7,7 +7,7 @@ const app = express();
 const server = http.createServer(app);
 const io = new Server(server, {
   cors: { origin: '*' },
-  maxHttpBufferSize: 2e6
+  maxHttpBufferSize: 5e6
 });
 
 const port = process.env.PORT || 10000;
