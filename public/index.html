@@ -528,7 +528,8 @@
     let socket = null;
     let pc = null;
     let dataChannel = null;
-    let remoteId = null;
+    let remotePeerId = null;
+    let remoteSocketId = null;
     let relayChatActive = false;
     let localStream = null;
     let audioSenders = [];
@@ -537,10 +538,10 @@
     let inCall = false;
     let callEndedByUser = false;
     let pendingCallOffer = null;
-    let pendingCallerFrom = null;
+    let pendingCallerPeerId = null;
+    let pendingCallerSocketId = null;
     let latestOnlineUsers = [];
 
-    // Shared unlocked AudioContext for keep-alive + relay capture/playback
     let sharedAudioCtx = null;
     let sharedGainNode = null;
     let captureSource = null;
@@ -549,7 +550,8 @@
     let nextRelayPlayTime = 0;
 
     let pendingIceCandidates = [];
-    let directAudioActive = false;
+    let directAudioVerified = false;
+    let directAudioCheckTimer = null;
 
     const messagesMap = new Map();
     let selectedMsgForMenu = null;
@@ -577,6 +579,10 @@
     const replyBanner = document.getElementById('replyBanner');
     const replyBannerText = document.getElementById('replyBannerText');
 
+    function getTargetAddress() {
+      return remotePeerId || remoteSocketId || remoteIdInput.value.trim() || null;
+    }
+
     async function unlockSharedAudioContext() {
       const AudioCtx = window.AudioContext || window.webkitAudioContext;
       if (!AudioCtx) return null;
@@ -584,7 +590,7 @@
       if (!sharedAudioCtx) {
         sharedAudioCtx = new AudioCtx();
         sharedGainNode = sharedAudioCtx.createGain();
-        sharedGainNode.gain.value = isSpeakerOn ? 1.0 : 0.35;
+        sharedGainNode.gain.value = isSpeakerOn ? 1.2 : 0.35;
         sharedGainNode.connect(sharedAudioCtx.destination);
       }
 
@@ -668,7 +674,7 @@
     }
 
     async function scheduleRelayPcmFrame(rawChunk) {
-      if (!rawChunk || !inCall || callEndedByUser || directAudioActive) return;
+      if (!rawChunk || !inCall || callEndedByUser) return;
 
       const ctx = await unlockSharedAudioContext();
       if (!ctx || !sharedGainNode) return;
@@ -691,8 +697,8 @@
       }
 
       const now = ctx.currentTime;
-      if (nextRelayPlayTime < now + 0.03 || nextRelayPlayTime > now + 0.45) {
-        nextRelayPlayTime = now + 0.06;
+      if (nextRelayPlayTime < now + 0.03 || nextRelayPlayTime > now + 0.5) {
+        nextRelayPlayTime = now + 0.07;
       }
 
       const source = ctx.createBufferSource();
@@ -716,36 +722,34 @@
         captureMuteGain.gain.value = 0;
 
         captureProcessor.onaudioprocess = (event) => {
-          if (!inCall || callEndedByUser || isMuted || directAudioActive) return;
-          if (!remoteId || !socket || !socket.connected) return;
+          if (!inCall || callEndedByUser || isMuted) return;
+          const dest = getTargetAddress();
+          if (!dest || !socket || !socket.connected) return;
 
           if (ctx.state === 'suspended') {
             ctx.resume().catch(() => {});
           }
 
           const inputData = event.inputBuffer.getChannelData(0);
-          let peak = 0;
-          for (let i = 0; i < inputData.length; i += 2) {
-            const abs = Math.abs(inputData[i]);
-            if (abs > peak) peak = abs;
-          }
-          if (peak < 0.0015) return;
-
           const pcm16 = downsampleToInt16(inputData, ctx.sampleRate, RELAY_SAMPLE_RATE);
           socket.emit('relay-audio', {
-            to: remoteId,
-            chunk: pcm16.buffer
+            to: dest,
+            chunk: Array.from(pcm16)
           });
         };
 
         captureSource.connect(captureProcessor);
         captureProcessor.connect(captureMuteGain);
         captureMuteGain.connect(ctx.destination);
-        nextRelayPlayTime = ctx.currentTime + 0.06;
+        nextRelayPlayTime = ctx.currentTime + 0.07;
       } catch (_) {}
     }
 
     function stopRelayAudioStreamer() {
+      if (directAudioCheckTimer) {
+        clearTimeout(directAudioCheckTimer);
+        directAudioCheckTimer = null;
+      }
       if (captureProcessor) {
         try {
           captureProcessor.disconnect();
@@ -923,15 +927,15 @@
     }
 
     function sendChatPayload(payloadObj) {
-      const serialized = JSON.stringify(payloadObj);
+      const dest = getTargetAddress();
+      if (dest && socket && socket.connected) {
+        socket.emit('relay-chat', { to: dest, payload: payloadObj });
+        return;
+      }
       if (dataChannel && dataChannel.readyState === 'open') {
         try {
-          dataChannel.send(serialized);
-          return;
+          dataChannel.send(JSON.stringify(payloadObj));
         } catch (_) {}
-      }
-      if (remoteId && socket && socket.connected) {
-        socket.emit('relay-chat', { to: remoteId, payload: payloadObj });
       }
     }
 
@@ -1010,9 +1014,9 @@
       return record;
     }
 
-    function handleIncomingChatPayload(payload, senderPeerId = null) {
-      if (senderPeerId && !remoteId) {
-        remoteId = senderPeerId;
+    function handleIncomingChatPayload(payload, senderSocketId = null) {
+      if (senderSocketId && !remoteSocketId) {
+        remoteSocketId = senderSocketId;
       }
       if (!relayChatActive) {
         relayChatActive = true;
@@ -1102,6 +1106,7 @@
         fillBtn.className = 'btn-use btn-mini';
         fillBtn.textContent = 'Paste';
         fillBtn.onclick = () => {
+          remotePeerId = peerId;
           remoteIdInput.value = peerId;
           addSystemMessage('Pasted ID for ' + userName + ': ' + peerId);
         };
@@ -1115,8 +1120,8 @@
       });
     }
 
-    function showIncomingCallModal(fromId) {
-      const callerLabel = findPeerLabel(fromId);
+    function showIncomingCallModal(fromPeerId) {
+      const callerLabel = findPeerLabel(fromPeerId);
       incomingCallerText.textContent = `${callerLabel} is calling you. Do you want to answer?`;
       incomingCallModal.classList.add('show');
     }
@@ -1124,7 +1129,8 @@
     function hideIncomingCallModal() {
       incomingCallModal.classList.remove('show');
       pendingCallOffer = null;
-      pendingCallerFrom = null;
+      pendingCallerPeerId = null;
+      pendingCallerSocketId = null;
     }
 
     function syncCallButtons() {
@@ -1138,7 +1144,7 @@
       const vol = isSpeakerOn ? 1.0 : 0.35;
       remoteAudio.volume = vol;
       if (sharedGainNode) {
-        sharedGainNode.gain.value = vol;
+        sharedGainNode.gain.value = isSpeakerOn ? 1.2 : 0.35;
       }
       if (isSpeakerOn) {
         speakerBtn.classList.add('loud-active');
@@ -1259,8 +1265,7 @@
       });
 
       socket.on('relay-audio', ({ from, chunk }) => {
-        if (callEndedByUser || !inCall || directAudioActive) return;
-        if (from && remoteId && from !== remoteId) return;
+        if (callEndedByUser || !inCall) return;
         if (chunk) {
           scheduleRelayPcmFrame(chunk);
         }
@@ -1283,14 +1288,18 @@
 
       socket.on('signal', async ({ from, data }) => {
         if (!data) return;
-        remoteId = from;
+        remoteSocketId = from;
+        if (data.callerPeerId && !remotePeerId) {
+          remotePeerId = data.callerPeerId;
+        }
         if (!pc) createPeerConnection(false);
 
         if (data.type === 'call-offer') {
           callEndedByUser = false;
-          pendingCallerFrom = from;
+          pendingCallerSocketId = from;
+          pendingCallerPeerId = data.callerPeerId || remotePeerId || from;
           pendingCallOffer = data.offer || null;
-          showIncomingCallModal(from);
+          showIncomingCallModal(pendingCallerPeerId);
           return;
         }
 
@@ -1305,9 +1314,7 @@
           inCall = true;
           keepAudioAlive();
           syncCallButtons();
-          if (!directAudioActive) {
-            await startRelayAudioStreamer();
-          }
+          await startRelayAudioStreamer();
           addSystemMessage('🎙️ Voice call answered!');
           return;
         }
@@ -1337,7 +1344,7 @@
             await flushPendingIceCandidates();
             const answer = await pc.createAnswer();
             await pc.setLocalDescription(answer);
-            socket.emit('signal', { to: from, data: pc.localDescription });
+            socket.emit('signal', { to: remotePeerId || from, data: pc.localDescription });
           } catch (_) {}
         } else if (data.type === 'answer') {
           if (pc.signalingState === 'have-local-offer') {
@@ -1363,40 +1370,13 @@
         try { pc.close(); } catch (_) {}
       }
       pendingIceCandidates = [];
-      directAudioActive = false;
+      directAudioVerified = false;
       pc = new RTCPeerConnection(rtcConfig);
 
       pc.onicecandidate = (event) => {
-        if (event.candidate && remoteId && socket && socket.connected) {
-          socket.emit('signal', { to: remoteId, data: { candidate: event.candidate } });
-        }
-      };
-
-      pc.oniceconnectionstatechange = () => {
-        if (!pc) return;
-        if (pc.iceConnectionState === 'connected' || pc.iceConnectionState === 'completed') {
-          if (remoteAudio.srcObject && !remoteAudio.paused) {
-            directAudioActive = true;
-            stopRelayAudioStreamer();
-          }
-        } else if (
-          (pc.iceConnectionState === 'failed' || pc.iceConnectionState === 'disconnected') &&
-          inCall &&
-          !callEndedByUser
-        ) {
-          directAudioActive = false;
-          startRelayAudioStreamer();
-        }
-      };
-
-      pc.onconnectionstatechange = () => {
-        if (!pc) return;
-        if (pc.connectionState === 'connected') {
-          setBadge('connected', 'Connected');
-          setChatEnabled(true);
-        } else if ((pc.connectionState === 'failed' || pc.connectionState === 'disconnected') && inCall && !callEndedByUser) {
-          directAudioActive = false;
-          startRelayAudioStreamer();
+        const dest = remotePeerId || remoteSocketId;
+        if (event.candidate && dest && socket && socket.connected) {
+          socket.emit('signal', { to: dest, data: { candidate: event.candidate } });
         }
       };
 
@@ -1409,11 +1389,9 @@
         await applySpeakerMode();
         try {
           await remoteAudio.play();
-          directAudioActive = true;
-          stopRelayAudioStreamer();
+          directAudioVerified = true;
         } catch (_) {
-          directAudioActive = false;
-          startRelayAudioStreamer();
+          directAudioVerified = false;
         }
         inCall = true;
         keepAudioAlive();
@@ -1442,9 +1420,9 @@
       dataChannel.onmessage = (event) => {
         try {
           const payload = JSON.parse(event.data);
-          handleIncomingChatPayload(payload, remoteId);
+          handleIncomingChatPayload(payload, remoteSocketId);
         } catch (_) {
-          handleIncomingChatPayload(String(event.data), remoteId);
+          handleIncomingChatPayload(String(event.data), remoteSocketId);
         }
       };
 
@@ -1472,7 +1450,7 @@
       if (targetId === getPersistentId(false)) return alert('You cannot connect to your own ID.');
       if (!socket || !socket.connected) return alert('Not connected to the server yet.');
 
-      remoteId = targetId;
+      remotePeerId = targetId;
       relayChatActive = true;
       setBadge('connected', 'Connected');
       setChatEnabled(true);
@@ -1487,7 +1465,7 @@
     function sendMessage() {
       const text = messageInput.value.trim();
       if (!text) return;
-      const canSend = (dataChannel && dataChannel.readyState === 'open') || (relayChatActive && remoteId && socket && socket.connected);
+      const canSend = (dataChannel && dataChannel.readyState === 'open') || (relayChatActive && getTargetAddress() && socket && socket.connected);
       if (!canSend) return;
 
       const msgId = 'msg-' + Date.now() + '-' + Math.random().toString(36).substring(2, 7);
@@ -1516,11 +1494,13 @@
     }
 
     async function startVoiceCall() {
-      if (!remoteId || !socket || !socket.connected) return;
+      const dest = remotePeerId || remoteIdInput.value.trim() || remoteSocketId;
+      if (!dest || !socket || !socket.connected) return;
+      remotePeerId = dest;
+
       try {
         await unlockSharedAudioContext();
         callEndedByUser = false;
-        directAudioActive = false;
         await acquireLocalMic();
         createPeerConnection(true);
         attachAudioTracksToPc(pc);
@@ -1534,12 +1514,16 @@
         syncCallButtons();
 
         socket.emit('signal', {
-          to: remoteId,
-          data: { type: 'call-offer', offer: pc.localDescription }
+          to: dest,
+          data: {
+            type: 'call-offer',
+            callerPeerId: getPersistentId(false),
+            offer: pc.localDescription
+          }
         });
 
         await startRelayAudioStreamer();
-        addSystemMessage('Calling ' + findPeerLabel(remoteId) + '...');
+        addSystemMessage('Calling ' + findPeerLabel(dest) + '...');
       } catch (_) {
         cleanupCall();
         addSystemMessage('Unable to access microphone. Please allow mic permission.');
@@ -1547,15 +1531,22 @@
     }
 
     async function answerIncomingCall() {
-      const callerId = pendingCallerFrom || remoteId;
+      const callerPeer = pendingCallerPeerId || remotePeerId;
+      const callerSock = pendingCallerSocketId || remoteSocketId;
       const offer = pendingCallOffer;
       hideIncomingCallModal();
 
-      if (!callerId) return;
+      const dest = callerPeer || callerSock;
+      if (!dest) return;
+
+      remotePeerId = callerPeer || remotePeerId;
+      remoteSocketId = callerSock || remoteSocketId;
+      relayChatActive = true;
+      setBadge('connected', 'Connected');
+      setChatEnabled(true);
+
       await unlockSharedAudioContext();
       callEndedByUser = false;
-      directAudioActive = false;
-      remoteId = callerId;
 
       try {
         await acquireLocalMic();
@@ -1568,13 +1559,20 @@
           const answer = await pc.createAnswer();
           await pc.setLocalDescription(answer);
           socket.emit('signal', {
-            to: callerId,
-            data: { type: 'call-answer', answer: pc.localDescription }
+            to: dest,
+            data: {
+              type: 'call-answer',
+              callerPeerId: getPersistentId(false),
+              answer: pc.localDescription
+            }
           });
         } else {
           socket.emit('signal', {
-            to: callerId,
-            data: { type: 'call-answer' }
+            to: dest,
+            data: {
+              type: 'call-answer',
+              callerPeerId: getPersistentId(false)
+            }
           });
         }
 
@@ -1583,7 +1581,7 @@
         await applySpeakerMode();
         syncCallButtons();
         await startRelayAudioStreamer();
-        addSystemMessage('Answered voice call from ' + findPeerLabel(callerId) + '.');
+        addSystemMessage('Answered voice call from ' + findPeerLabel(callerPeer || callerSock) + '.');
       } catch (_) {
         cleanupCall();
         addSystemMessage('Unable to access microphone. Please allow mic permission.');
@@ -1591,10 +1589,10 @@
     }
 
     function declineIncomingCall() {
-      const callerId = pendingCallerFrom || remoteId;
+      const dest = pendingCallerPeerId || pendingCallerSocketId || getTargetAddress();
       hideIncomingCallModal();
-      if (callerId && socket && socket.connected) {
-        socket.emit('signal', { to: callerId, data: { type: 'call-declined' } });
+      if (dest && socket && socket.connected) {
+        socket.emit('signal', { to: dest, data: { type: 'call-declined' } });
       }
       addSystemMessage('Declined incoming voice call.');
     }
@@ -1608,8 +1606,9 @@
 
     function endCall() {
       callEndedByUser = true;
-      if (remoteId && socket && socket.connected) {
-        socket.emit('signal', { to: remoteId, data: { type: 'end-call' } });
+      const dest = getTargetAddress();
+      if (dest && socket && socket.connected) {
+        socket.emit('signal', { to: dest, data: { type: 'end-call' } });
       }
       cleanupCall();
       addSystemMessage('Voice call ended.');
@@ -1621,7 +1620,7 @@
       stopAudioKeepAlive();
       inCall = false;
       isMuted = false;
-      directAudioActive = false;
+      directAudioVerified = false;
 
       if (localStream) {
         localStream.getTracks().forEach(t => {
@@ -1656,6 +1655,8 @@
         try { pc.close(); } catch (_) {}
         pc = null;
       }
+      remotePeerId = null;
+      remoteSocketId = null;
       relayChatActive = false;
       cleanupCall();
       setChatEnabled(false);
