@@ -7,7 +7,9 @@ const app = express();
 const server = http.createServer(app);
 const io = new Server(server, {
   cors: { origin: '*' },
-  maxHttpBufferSize: 5e6
+  maxHttpBufferSize: 5e6,
+  pingInterval: 10000,
+  pingTimeout: 25000
 });
 
 const port = process.env.PORT || 10000;
