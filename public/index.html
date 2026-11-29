@@ -503,6 +503,7 @@
     const STORAGE_ID_KEY = 'p2p_persistent_peer_id_v1';
     const STORAGE_NAME_KEY = 'p2p_persistent_user_name_v1';
     const RELAY_SAMPLE_RATE = 16000;
+    const OUTGOING_MIC_BOOST = 2.4;
 
     const rtcConfig = {
       iceServers: [
@@ -548,10 +549,10 @@
     let captureProcessor = null;
     let captureMuteGain = null;
     let nextRelayPlayTime = 0;
+    let callWatchdogTimer = null;
 
     let pendingIceCandidates = [];
     let directAudioVerified = false;
-    let directAudioCheckTimer = null;
 
     const messagesMap = new Map();
     let selectedMsgForMenu = null;
@@ -583,6 +584,18 @@
       return remotePeerId || remoteSocketId || remoteIdInput.value.trim() || null;
     }
 
+    function softLimitSample(val) {
+      // Gentle soft saturation to boost quiet speech without harsh clipping
+      const boosted = val * OUTGOING_MIC_BOOST;
+      if (boosted > 0.85) {
+        return 0.85 + (1 - 0.85) * Math.tanh((boosted - 0.85) * 3);
+      }
+      if (boosted < -0.85) {
+        return -0.85 + (1 - 0.85) * Math.tanh((boosted + 0.85) * 3);
+      }
+      return boosted;
+    }
+
     async function unlockSharedAudioContext() {
       const AudioCtx = window.AudioContext || window.webkitAudioContext;
       if (!AudioCtx) return null;
@@ -590,7 +603,7 @@
       if (!sharedAudioCtx) {
         sharedAudioCtx = new AudioCtx();
         sharedGainNode = sharedAudioCtx.createGain();
-        sharedGainNode.gain.value = isSpeakerOn ? 1.2 : 0.35;
+        sharedGainNode.gain.value = isSpeakerOn ? 1.8 : 0.35;
         sharedGainNode.connect(sharedAudioCtx.destination);
       }
 
@@ -600,6 +613,39 @@
         } catch (_) {}
       }
       return sharedAudioCtx;
+    }
+
+    function startCallWatchdog() {
+      stopCallWatchdog();
+      callWatchdogTimer = setInterval(async () => {
+        if (!inCall || callEndedByUser) return;
+        await unlockSharedAudioContext();
+
+        const dest = getTargetAddress();
+        if (socket && !socket.connected) {
+          socket.connect();
+        } else if (socket && socket.connected && dest) {
+          socket.emit('register', {
+            id: getPersistentId(false),
+            name: getEffectiveDisplayName()
+          });
+        }
+
+        if (remoteAudio && remoteAudio.srcObject && remoteAudio.paused) {
+          remoteAudio.play().catch(() => {});
+        }
+
+        if (!captureProcessor && localStream) {
+          await startRelayAudioStreamer();
+        }
+      }, 2500);
+    }
+
+    function stopCallWatchdog() {
+      if (callWatchdogTimer) {
+        clearInterval(callWatchdogTimer);
+        callWatchdogTimer = null;
+      }
     }
 
     function keepAudioAlive() {
@@ -618,6 +664,7 @@
 
       audio.play().catch(() => {});
       unlockSharedAudioContext();
+      startCallWatchdog();
 
       if ("mediaSession" in navigator) {
         navigator.mediaSession.metadata = new MediaMetadata({
@@ -630,6 +677,7 @@
     }
 
     function stopAudioKeepAlive() {
+      stopCallWatchdog();
       const audio = document.getElementById("keepAliveAudio");
       if (audio) {
         try {
@@ -646,7 +694,7 @@
       if (!inputSampleRate || inputSampleRate <= targetSampleRate) {
         const out = new Int16Array(float32Array.length);
         for (let i = 0; i < float32Array.length; i++) {
-          const s = Math.max(-1, Math.min(1, float32Array[i]));
+          const s = Math.max(-1, Math.min(1, softLimitSample(float32Array[i])));
           out[i] = s < 0 ? s * 0x8000 : s * 0x7fff;
         }
         return out;
@@ -666,7 +714,7 @@
           count++;
         }
         const avg = count > 0 ? sum / count : 0;
-        const s = Math.max(-1, Math.min(1, avg));
+        const s = Math.max(-1, Math.min(1, softLimitSample(avg)));
         out[i] = s < 0 ? s * 0x8000 : s * 0x7fff;
         pos = nextPos;
       }
@@ -697,8 +745,8 @@
       }
 
       const now = ctx.currentTime;
-      if (nextRelayPlayTime < now + 0.03 || nextRelayPlayTime > now + 0.5) {
-        nextRelayPlayTime = now + 0.07;
+      if (nextRelayPlayTime < now + 0.03 || nextRelayPlayTime > now + 0.6) {
+        nextRelayPlayTime = now + 0.08;
       }
 
       const source = ctx.createBufferSource();
@@ -741,15 +789,11 @@
         captureSource.connect(captureProcessor);
         captureProcessor.connect(captureMuteGain);
         captureMuteGain.connect(ctx.destination);
-        nextRelayPlayTime = ctx.currentTime + 0.07;
+        nextRelayPlayTime = ctx.currentTime + 0.08;
       } catch (_) {}
     }
 
     function stopRelayAudioStreamer() {
-      if (directAudioCheckTimer) {
-        clearTimeout(directAudioCheckTimer);
-        directAudioCheckTimer = null;
-      }
       if (captureProcessor) {
         try {
           captureProcessor.disconnect();
@@ -1144,7 +1188,7 @@
       const vol = isSpeakerOn ? 1.0 : 0.35;
       remoteAudio.volume = vol;
       if (sharedGainNode) {
-        sharedGainNode.gain.value = isSpeakerOn ? 1.2 : 0.35;
+        sharedGainNode.gain.value = isSpeakerOn ? 1.8 : 0.35;
       }
       if (isSpeakerOn) {
         speakerBtn.classList.add('loud-active');
