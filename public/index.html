@@ -502,8 +502,8 @@
   <script>
     const STORAGE_ID_KEY = 'p2p_persistent_peer_id_v1';
     const STORAGE_NAME_KEY = 'p2p_persistent_user_name_v1';
-    const RELAY_SAMPLE_RATE = 16000;
-    const OUTGOING_MIC_BOOST = 2.4;
+    const RELAY_SAMPLE_RATE = 24000;
+    const OUTGOING_MIC_BOOST = 1.35;
 
     const rtcConfig = {
       iceServers: [
@@ -586,12 +586,13 @@
     }
 
     function softLimitSample(val) {
+      // Clean, non-distorted gain stage with smooth soft-knee limiting
       const boosted = val * OUTGOING_MIC_BOOST;
-      if (boosted > 0.85) {
-        return 0.85 + (1 - 0.85) * Math.tanh((boosted - 0.85) * 3);
+      if (boosted > 0.8) {
+        return 0.8 + 0.2 * Math.tanh((boosted - 0.8) * 2.2);
       }
-      if (boosted < -0.85) {
-        return -0.85 + (1 - 0.85) * Math.tanh((boosted + 0.85) * 3);
+      if (boosted < -0.8) {
+        return -0.8 + 0.2 * Math.tanh((boosted + 0.8) * 2.2);
       }
       return boosted;
     }
@@ -599,20 +600,19 @@
     function getDesiredAudioLevels() {
       if (hasHeadsetAttached) {
         return {
-          remoteVolume: isSpeakerOn ? 0.85 : 0.45,
-          relayGain: isSpeakerOn ? 0.9 : 0.45
+          remoteVolume: isSpeakerOn ? 0.72 : 0.45,
+          relayGain: isSpeakerOn ? 0.72 : 0.42
         };
       }
       if (isSpeakerOn) {
         return {
-          remoteVolume: 0.95,
-          relayGain: 1.05
+          remoteVolume: 0.82,
+          relayGain: 0.78
         };
       }
-      // Speaker OFF: noticeably quieter so low phone volume actually lowers sound
       return {
-        remoteVolume: 0.18,
-        relayGain: 0.12
+        remoteVolume: 0.16,
+        relayGain: 0.14
       };
     }
 
@@ -653,7 +653,7 @@
       }
     }
 
-    async function refreshAudioRoute(announce = false) {
+    async function refreshAudioRoute(announce = false, forceRestartStream = false) {
       hasHeadsetAttached = await detectHeadsetDevice();
       const levels = getDesiredAudioLevels();
       remoteAudio.volume = levels.remoteVolume;
@@ -688,16 +688,16 @@
         if (remoteAudio.srcObject) {
           remoteAudio.play().catch(() => {});
         }
-        if (localStream) {
+        if (localStream && (forceRestartStream || !captureProcessor)) {
           await startRelayAudioStreamer();
         }
       }
 
       if (announce) {
         if (hasHeadsetAttached) {
-          addSystemMessage('🎧 Headset / Bluetooth audio route refreshed.');
+          addSystemMessage('🎧 Headset / Bluetooth audio route updated.');
         } else {
-          addSystemMessage(isSpeakerOn ? '🔊 Loudspeaker enabled.' : '🔈 Speaker off (lower volume mode).');
+          addSystemMessage(isSpeakerOn ? '🔊 Loudspeaker active (clean HD mode).' : '🔈 Speaker off (lower volume mode).');
         }
       }
     }
@@ -832,8 +832,8 @@
       }
 
       const now = ctx.currentTime;
-      if (nextRelayPlayTime < now + 0.03 || nextRelayPlayTime > now + 0.6) {
-        nextRelayPlayTime = now + 0.08;
+      if (nextRelayPlayTime < now + 0.02 || nextRelayPlayTime > now + 0.5) {
+        nextRelayPlayTime = now + 0.06;
       }
 
       const source = ctx.createBufferSource();
@@ -876,7 +876,7 @@
         captureSource.connect(captureProcessor);
         captureProcessor.connect(captureMuteGain);
         captureMuteGain.connect(ctx.destination);
-        nextRelayPlayTime = ctx.currentTime + 0.08;
+        nextRelayPlayTime = ctx.currentTime + 0.06;
       } catch (_) {}
     }
 
@@ -902,15 +902,15 @@
     if (navigator.mediaDevices && 'ondevicechange' in navigator.mediaDevices) {
       navigator.mediaDevices.addEventListener('devicechange', () => {
         setTimeout(() => {
-          refreshAudioRoute(true);
-        }, 250);
+          refreshAudioRoute(true, true);
+        }, 180);
       });
     }
 
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible' && inCall) {
         keepAudioAlive();
-        refreshAudioRoute(false);
+        refreshAudioRoute(false, false);
       }
     });
 
@@ -1289,18 +1289,18 @@
 
     async function applySpeakerMode() {
       syncSpeakerButtonUi();
-      await refreshAudioRoute(false);
+      await refreshAudioRoute(false, false);
     }
 
     async function toggleSpeaker() {
       isSpeakerOn = !isSpeakerOn;
       syncSpeakerButtonUi();
-      await refreshAudioRoute(true);
+      await refreshAudioRoute(true, false);
     }
 
     async function promptMediaOnLoad() {
       syncSpeakerButtonUi();
-      await refreshAudioRoute(false);
+      await refreshAudioRoute(false, false);
       if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return;
       try {
         const tempStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
