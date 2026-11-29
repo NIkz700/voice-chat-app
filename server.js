@@ -6,7 +6,8 @@ const { Server } = require('socket.io');
 const app = express();
 const server = http.createServer(app);
 const io = new Server(server, {
-  cors: { origin: '*' }
+  cors: { origin: '*' },
+  maxHttpBufferSize: 5e6
 });
 
 const port = process.env.PORT || 10000;
@@ -45,12 +46,21 @@ io.on('connection', (socket) => {
   });
 
   socket.on('signal', ({ to, data }) => {
-    io.to(to).emit('signal', { from: socket.id, data });
+    if (to && data) {
+      io.to(to).emit('signal', { from: socket.id, data });
+    }
   });
 
   socket.on('relay-chat', ({ to, payload }) => {
     if (to && payload) {
       io.to(to).emit('relay-chat', { from: socket.id, payload });
+    }
+  });
+
+  // Fallback audio relay para sa mahigpit na mobile data / NAT networks
+  socket.on('relay-audio', ({ to, chunk }) => {
+    if (to && chunk) {
+      io.to(to).emit('relay-audio', { from: socket.id, chunk });
     }
   });
 
