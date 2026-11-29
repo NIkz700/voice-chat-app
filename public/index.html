@@ -502,7 +502,7 @@
   <script>
     const STORAGE_ID_KEY = 'p2p_persistent_peer_id_v1';
     const STORAGE_NAME_KEY = 'p2p_persistent_user_name_v1';
-    const PCM_SAMPLE_RATE = 16000;
+    const RELAY_SAMPLE_RATE = 16000;
 
     const rtcConfig = {
       iceServers: [
@@ -539,19 +539,17 @@
     let pendingCallOffer = null;
     let pendingCallerFrom = null;
     let latestOnlineUsers = [];
-    let keepAliveCtx = null;
 
-    let pendingIceCandidates = [];
-    let directAudioConnected = false;
-
-    let captureCtx = null;
+    // Shared unlocked AudioContext for keep-alive + relay capture/playback
+    let sharedAudioCtx = null;
+    let sharedGainNode = null;
     let captureSource = null;
     let captureProcessor = null;
-    let captureGain = null;
+    let captureMuteGain = null;
+    let nextRelayPlayTime = 0;
 
-    let playbackCtx = null;
-    let playbackGain = null;
-    let nextPlaybackTime = 0;
+    let pendingIceCandidates = [];
+    let directAudioActive = false;
 
     const messagesMap = new Map();
     let selectedMsgForMenu = null;
@@ -579,6 +577,25 @@
     const replyBanner = document.getElementById('replyBanner');
     const replyBannerText = document.getElementById('replyBannerText');
 
+    async function unlockSharedAudioContext() {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtx) return null;
+
+      if (!sharedAudioCtx) {
+        sharedAudioCtx = new AudioCtx();
+        sharedGainNode = sharedAudioCtx.createGain();
+        sharedGainNode.gain.value = isSpeakerOn ? 1.0 : 0.35;
+        sharedGainNode.connect(sharedAudioCtx.destination);
+      }
+
+      if (sharedAudioCtx.state === 'suspended') {
+        try {
+          await sharedAudioCtx.resume();
+        } catch (_) {}
+      }
+      return sharedAudioCtx;
+    }
+
     function keepAudioAlive() {
       const silentWav =
         "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA";
@@ -594,24 +611,7 @@
       }
 
       audio.play().catch(() => {});
-
-      try {
-        const AudioCtx = window.AudioContext || window.webkitAudioContext;
-        if (AudioCtx) {
-          if (!keepAliveCtx) {
-            keepAliveCtx = new AudioCtx();
-            const osc = keepAliveCtx.createOscillator();
-            const gain = keepAliveCtx.createGain();
-            gain.gain.value = 0.0001;
-            osc.connect(gain);
-            gain.connect(keepAliveCtx.destination);
-            osc.start();
-          }
-          if (keepAliveCtx.state === 'suspended') {
-            keepAliveCtx.resume().catch(() => {});
-          }
-        }
-      } catch (_) {}
+      unlockSharedAudioContext();
 
       if ("mediaSession" in navigator) {
         navigator.mediaSession.metadata = new MediaMetadata({
@@ -631,19 +631,13 @@
           audio.currentTime = 0;
         } catch (_) {}
       }
-      if (keepAliveCtx) {
-        try {
-          keepAliveCtx.close().catch(() => {});
-        } catch (_) {}
-        keepAliveCtx = null;
-      }
       if ("mediaSession" in navigator) {
         navigator.mediaSession.playbackState = "none";
       }
     }
 
     function downsampleToInt16(float32Array, inputSampleRate, targetSampleRate) {
-      if (inputSampleRate <= targetSampleRate) {
+      if (!inputSampleRate || inputSampleRate <= targetSampleRate) {
         const out = new Int16Array(float32Array.length);
         for (let i = 0; i < float32Array.length; i++) {
           const s = Math.max(-1, Math.min(1, float32Array[i]));
@@ -673,78 +667,71 @@
       return out;
     }
 
-    function ensurePlaybackContext() {
-      const AudioCtx = window.AudioContext || window.webkitAudioContext;
-      if (!AudioCtx) return null;
-      if (!playbackCtx) {
-        playbackCtx = new AudioCtx({ sampleRate: PCM_SAMPLE_RATE });
-        playbackGain = playbackCtx.createGain();
-        playbackGain.gain.value = isSpeakerOn ? 1.0 : 0.35;
-        playbackGain.connect(playbackCtx.destination);
-        nextPlaybackTime = playbackCtx.currentTime + 0.08;
+    async function scheduleRelayPcmFrame(rawChunk) {
+      if (!rawChunk || !inCall || callEndedByUser || directAudioActive) return;
+
+      const ctx = await unlockSharedAudioContext();
+      if (!ctx || !sharedGainNode) return;
+
+      let pcmInt16 = null;
+      if (rawChunk instanceof ArrayBuffer) {
+        pcmInt16 = new Int16Array(rawChunk);
+      } else if (ArrayBuffer.isView(rawChunk)) {
+        pcmInt16 = new Int16Array(rawChunk.buffer, rawChunk.byteOffset, Math.floor(rawChunk.byteLength / 2));
+      } else if (Array.isArray(rawChunk)) {
+        pcmInt16 = new Int16Array(rawChunk);
       }
-      if (playbackCtx.state === 'suspended') {
-        playbackCtx.resume().catch(() => {});
-      }
-      return playbackCtx;
-    }
 
-    function scheduleRelayPcmFrame(int16Buffer) {
-      if (!int16Buffer || directAudioConnected || !inCall) return;
-      const ctx = ensurePlaybackContext();
-      if (!ctx || !playbackGain) return;
+      if (!pcmInt16 || pcmInt16.length === 0) return;
 
-      const pcmInt16 = new Int16Array(int16Buffer);
-      if (pcmInt16.length === 0) return;
-
-      const audioBuffer = ctx.createBuffer(1, pcmInt16.length, PCM_SAMPLE_RATE);
+      const audioBuffer = ctx.createBuffer(1, pcmInt16.length, RELAY_SAMPLE_RATE);
       const channelData = audioBuffer.getChannelData(0);
       for (let i = 0; i < pcmInt16.length; i++) {
         channelData[i] = pcmInt16[i] / 32768;
       }
 
       const now = ctx.currentTime;
-      if (nextPlaybackTime < now + 0.04 || nextPlaybackTime > now + 0.5) {
-        nextPlaybackTime = now + 0.08;
+      if (nextRelayPlayTime < now + 0.03 || nextRelayPlayTime > now + 0.45) {
+        nextRelayPlayTime = now + 0.06;
       }
 
       const source = ctx.createBufferSource();
       source.buffer = audioBuffer;
-      source.connect(playbackGain);
-      source.start(nextPlaybackTime);
-      nextPlaybackTime += audioBuffer.duration;
+      source.connect(sharedGainNode);
+      source.start(nextRelayPlayTime);
+      nextRelayPlayTime += audioBuffer.duration;
     }
 
-    function startRelayAudioStreamer() {
+    async function startRelayAudioStreamer() {
       stopRelayAudioStreamer();
       if (!localStream) return;
 
-      const AudioCtx = window.AudioContext || window.webkitAudioContext;
-      if (!AudioCtx) return;
+      const ctx = await unlockSharedAudioContext();
+      if (!ctx) return;
 
       try {
-        captureCtx = new AudioCtx();
-        if (captureCtx.state === 'suspended') {
-          captureCtx.resume().catch(() => {});
-        }
-        captureSource = captureCtx.createMediaStreamSource(localStream);
-        captureProcessor = captureCtx.createScriptProcessor(4096, 1, 1);
-        captureGain = captureCtx.createGain();
-        captureGain.gain.value = 0;
+        captureSource = ctx.createMediaStreamSource(localStream);
+        captureProcessor = ctx.createScriptProcessor(2048, 1, 1);
+        captureMuteGain = ctx.createGain();
+        captureMuteGain.gain.value = 0;
 
         captureProcessor.onaudioprocess = (event) => {
-          if (!inCall || isMuted || directAudioConnected) return;
+          if (!inCall || callEndedByUser || isMuted || directAudioActive) return;
           if (!remoteId || !socket || !socket.connected) return;
+
+          if (ctx.state === 'suspended') {
+            ctx.resume().catch(() => {});
+          }
 
           const inputData = event.inputBuffer.getChannelData(0);
           let peak = 0;
-          for (let i = 0; i < inputData.length; i += 4) {
+          for (let i = 0; i < inputData.length; i += 2) {
             const abs = Math.abs(inputData[i]);
             if (abs > peak) peak = abs;
           }
-          if (peak < 0.006) return;
+          if (peak < 0.0015) return;
 
-          const pcm16 = downsampleToInt16(inputData, captureCtx.sampleRate, PCM_SAMPLE_RATE);
+          const pcm16 = downsampleToInt16(inputData, ctx.sampleRate, RELAY_SAMPLE_RATE);
           socket.emit('relay-audio', {
             to: remoteId,
             chunk: pcm16.buffer
@@ -752,8 +739,9 @@
         };
 
         captureSource.connect(captureProcessor);
-        captureProcessor.connect(captureGain);
-        captureGain.connect(captureCtx.destination);
+        captureProcessor.connect(captureMuteGain);
+        captureMuteGain.connect(ctx.destination);
+        nextRelayPlayTime = ctx.currentTime + 0.06;
       } catch (_) {}
     }
 
@@ -769,48 +757,30 @@
         try { captureSource.disconnect(); } catch (_) {}
         captureSource = null;
       }
-      if (captureGain) {
-        try { captureGain.disconnect(); } catch (_) {}
-        captureGain = null;
+      if (captureMuteGain) {
+        try { captureMuteGain.disconnect(); } catch (_) {}
+        captureMuteGain = null;
       }
-      if (captureCtx) {
-        try { captureCtx.close().catch(() => {}); } catch (_) {}
-        captureCtx = null;
-      }
-      if (playbackCtx) {
-        try { playbackCtx.close().catch(() => {}); } catch (_) {}
-        playbackCtx = null;
-        playbackGain = null;
-      }
-      nextPlaybackTime = 0;
+      nextRelayPlayTime = 0;
     }
 
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible' && inCall) {
         keepAudioAlive();
-        if (captureCtx && captureCtx.state === 'suspended') {
-          captureCtx.resume().catch(() => {});
-        }
-        if (playbackCtx && playbackCtx.state === 'suspended') {
-          playbackCtx.resume().catch(() => {});
-        }
         if (remoteAudio && remoteAudio.srcObject) {
           remoteAudio.play().catch(() => {});
         }
-        if (localStream) {
-          const audioTracks = localStream.getAudioTracks();
-          const deadTracks = audioTracks.filter(t => t.readyState === 'ended');
-          if (deadTracks.length > 0) {
-            addSystemMessage('⚠️ Mic track was stopped by Android while in background.');
-          } else {
-            const anyMuted = audioTracks.some(t => t.muted);
-            if (anyMuted && !isMuted) {
-              addSystemMessage('⚠️ Mic muted by system while in background.');
-            }
-          }
-        }
       }
     });
+
+    document.addEventListener('touchstart', () => {
+      if (inCall) {
+        unlockSharedAudioContext();
+        if (remoteAudio && remoteAudio.srcObject && remoteAudio.paused) {
+          remoteAudio.play().catch(() => {});
+        }
+      }
+    }, { passive: true });
 
     document.addEventListener('gesturestart', (e) => e.preventDefault(), { passive: false });
     document.addEventListener('gesturechange', (e) => e.preventDefault(), { passive: false });
@@ -1167,8 +1137,8 @@
     async function applySpeakerMode() {
       const vol = isSpeakerOn ? 1.0 : 0.35;
       remoteAudio.volume = vol;
-      if (playbackGain) {
-        playbackGain.gain.value = vol;
+      if (sharedGainNode) {
+        sharedGainNode.gain.value = vol;
       }
       if (isSpeakerOn) {
         speakerBtn.classList.add('loud-active');
@@ -1289,7 +1259,7 @@
       });
 
       socket.on('relay-audio', ({ from, chunk }) => {
-        if (callEndedByUser || !inCall || directAudioConnected) return;
+        if (callEndedByUser || !inCall || directAudioActive) return;
         if (from && remoteId && from !== remoteId) return;
         if (chunk) {
           scheduleRelayPcmFrame(chunk);
@@ -1326,15 +1296,17 @@
 
         if (data.type === 'call-answer') {
           if (callEndedByUser) return;
-          if (data.answer) {
-            await pc.setRemoteDescription(new RTCSessionDescription(data.answer));
-            await flushPendingIceCandidates();
+          if (data.answer && pc.signalingState === 'have-local-offer') {
+            try {
+              await pc.setRemoteDescription(new RTCSessionDescription(data.answer));
+              await flushPendingIceCandidates();
+            } catch (_) {}
           }
           inCall = true;
           keepAudioAlive();
           syncCallButtons();
-          if (!directAudioConnected) {
-            startRelayAudioStreamer();
+          if (!directAudioActive) {
+            await startRelayAudioStreamer();
           }
           addSystemMessage('🎙️ Voice call answered!');
           return;
@@ -1353,14 +1325,27 @@
         }
 
         if (data.type === 'offer') {
-          await pc.setRemoteDescription(new RTCSessionDescription(data));
-          await flushPendingIceCandidates();
-          const answer = await pc.createAnswer();
-          await pc.setLocalDescription(answer);
-          socket.emit('signal', { to: from, data: pc.localDescription });
+          try {
+            if (pc.signalingState !== 'stable') {
+              await Promise.all([
+                pc.setLocalDescription({ type: 'rollback' }),
+                pc.setRemoteDescription(new RTCSessionDescription(data))
+              ]);
+            } else {
+              await pc.setRemoteDescription(new RTCSessionDescription(data));
+            }
+            await flushPendingIceCandidates();
+            const answer = await pc.createAnswer();
+            await pc.setLocalDescription(answer);
+            socket.emit('signal', { to: from, data: pc.localDescription });
+          } catch (_) {}
         } else if (data.type === 'answer') {
-          await pc.setRemoteDescription(new RTCSessionDescription(data));
-          await flushPendingIceCandidates();
+          if (pc.signalingState === 'have-local-offer') {
+            try {
+              await pc.setRemoteDescription(new RTCSessionDescription(data));
+              await flushPendingIceCandidates();
+            } catch (_) {}
+          }
         } else if (data.candidate) {
           if (pc.remoteDescription && pc.remoteDescription.type) {
             try {
@@ -1378,7 +1363,7 @@
         try { pc.close(); } catch (_) {}
       }
       pendingIceCandidates = [];
-      directAudioConnected = false;
+      directAudioActive = false;
       pc = new RTCPeerConnection(rtcConfig);
 
       pc.onicecandidate = (event) => {
@@ -1390,19 +1375,17 @@
       pc.oniceconnectionstatechange = () => {
         if (!pc) return;
         if (pc.iceConnectionState === 'connected' || pc.iceConnectionState === 'completed') {
-          if (remoteAudio.srcObject) {
-            directAudioConnected = true;
+          if (remoteAudio.srcObject && !remoteAudio.paused) {
+            directAudioActive = true;
+            stopRelayAudioStreamer();
           }
         } else if (
           (pc.iceConnectionState === 'failed' || pc.iceConnectionState === 'disconnected') &&
           inCall &&
           !callEndedByUser
         ) {
-          directAudioConnected = false;
+          directAudioActive = false;
           startRelayAudioStreamer();
-          if (typeof pc.restartIce === 'function') {
-            try { pc.restartIce(); } catch (_) {}
-          }
         }
       };
 
@@ -1412,7 +1395,7 @@
           setBadge('connected', 'Connected');
           setChatEnabled(true);
         } else if ((pc.connectionState === 'failed' || pc.connectionState === 'disconnected') && inCall && !callEndedByUser) {
-          directAudioConnected = false;
+          directAudioActive = false;
           startRelayAudioStreamer();
         }
       };
@@ -1426,9 +1409,11 @@
         await applySpeakerMode();
         try {
           await remoteAudio.play();
-          directAudioConnected = true;
+          directAudioActive = true;
+          stopRelayAudioStreamer();
         } catch (_) {
-          addSystemMessage('Tap the screen if audio playback is muted.');
+          directAudioActive = false;
+          startRelayAudioStreamer();
         }
         inCall = true;
         keepAudioAlive();
@@ -1533,8 +1518,9 @@
     async function startVoiceCall() {
       if (!remoteId || !socket || !socket.connected) return;
       try {
+        await unlockSharedAudioContext();
         callEndedByUser = false;
-        directAudioConnected = false;
+        directAudioActive = false;
         await acquireLocalMic();
         createPeerConnection(true);
         attachAudioTracksToPc(pc);
@@ -1552,7 +1538,7 @@
           data: { type: 'call-offer', offer: pc.localDescription }
         });
 
-        startRelayAudioStreamer();
+        await startRelayAudioStreamer();
         addSystemMessage('Calling ' + findPeerLabel(remoteId) + '...');
       } catch (_) {
         cleanupCall();
@@ -1566,8 +1552,9 @@
       hideIncomingCallModal();
 
       if (!callerId) return;
+      await unlockSharedAudioContext();
       callEndedByUser = false;
-      directAudioConnected = false;
+      directAudioActive = false;
       remoteId = callerId;
 
       try {
@@ -1595,7 +1582,7 @@
         keepAudioAlive();
         await applySpeakerMode();
         syncCallButtons();
-        startRelayAudioStreamer();
+        await startRelayAudioStreamer();
         addSystemMessage('Answered voice call from ' + findPeerLabel(callerId) + '.');
       } catch (_) {
         cleanupCall();
@@ -1634,7 +1621,7 @@
       stopAudioKeepAlive();
       inCall = false;
       isMuted = false;
-      directAudioConnected = false;
+      directAudioActive = false;
 
       if (localStream) {
         localStream.getTracks().forEach(t => {
