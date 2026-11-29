@@ -12,6 +12,7 @@ const io = new Server(server, {
 
 const port = process.env.PORT || 10000;
 const onlinePeers = new Map(); // socket.id -> { id, name }
+const peerToSocket = new Map(); // peerId -> socket.id
 
 function broadcastOnlineUsers() {
   const uniqueMap = new Map();
@@ -24,6 +25,14 @@ function broadcastOnlineUsers() {
     }
   }
   io.emit('online-users', Array.from(uniqueMap.values()));
+}
+
+function resolveTargetRoom(target) {
+  if (!target) return null;
+  if (peerToSocket.has(target)) {
+    return peerToSocket.get(target);
+  }
+  return target;
 }
 
 app.use(express.static(path.join(__dirname, 'public')));
@@ -41,30 +50,38 @@ io.on('connection', (socket) => {
     if (peerId) {
       socket.join(peerId);
       onlinePeers.set(socket.id, { id: peerId, name: displayName });
+      peerToSocket.set(peerId, socket.id);
       broadcastOnlineUsers();
     }
   });
 
   socket.on('signal', ({ to, data }) => {
-    if (to && data) {
-      io.to(to).emit('signal', { from: socket.id, data });
+    const dest = resolveTargetRoom(to);
+    if (dest && data) {
+      io.to(dest).emit('signal', { from: socket.id, data });
     }
   });
 
   socket.on('relay-chat', ({ to, payload }) => {
-    if (to && payload) {
-      io.to(to).emit('relay-chat', { from: socket.id, payload });
+    const dest = resolveTargetRoom(to);
+    if (dest && payload) {
+      io.to(dest).emit('relay-chat', { from: socket.id, payload });
     }
   });
 
   socket.on('relay-audio', ({ to, chunk }) => {
-    if (to && chunk) {
-      io.to(to).emit('relay-audio', { from: socket.id, chunk });
+    const dest = resolveTargetRoom(to);
+    if (dest && chunk) {
+      io.to(dest).emit('relay-audio', { from: socket.id, chunk });
     }
   });
 
   socket.on('disconnect', () => {
     console.log('User disconnected:', socket.id);
+    const info = onlinePeers.get(socket.id);
+    if (info && info.id && peerToSocket.get(info.id) === socket.id) {
+      peerToSocket.delete(info.id);
+    }
     onlinePeers.delete(socket.id);
     broadcastOnlineUsers();
   });
