@@ -502,12 +502,14 @@
   <script>
     const STORAGE_ID_KEY = 'p2p_persistent_peer_id_v1';
     const STORAGE_NAME_KEY = 'p2p_persistent_user_name_v1';
+
     const rtcConfig = {
       iceServers: [
         { urls: 'stun:stun.l.google.com:19302' },
         { urls: 'stun:stun1.l.google.com:19302' },
         { urls: 'stun:stun2.l.google.com:19302' },
         { urls: 'stun:stun3.l.google.com:19302' },
+        { urls: 'stun:stun4.l.google.com:19302' },
         { urls: 'stun:stun.services.mozilla.com' },
         {
           urls: [
@@ -519,7 +521,7 @@
           credential: 'openrelayproject'
         }
       ],
-      iceCandidatePoolSize: 6
+      iceCandidatePoolSize: 10
     };
 
     let socket = null;
@@ -537,6 +539,14 @@
     let pendingCallerFrom = null;
     let latestOnlineUsers = [];
     let keepAliveCtx = null;
+
+    // ICE candidate buffer + WebRTC / Relay audio fallback states
+    let pendingIceCandidates = [];
+    let directAudioConnected = false;
+    let mediaRecorder = null;
+    let audioRelayTimer = null;
+    let audioQueue = [];
+    let isPlayingRelayChunk = false;
 
     const messagesMap = new Map();
     let selectedMsgForMenu = null;
@@ -624,6 +634,106 @@
       }
       if ("mediaSession" in navigator) {
         navigator.mediaSession.playbackState = "none";
+      }
+    }
+
+    function startRelayAudioSender() {
+      stopRelayAudioSender();
+      if (!localStream || typeof MediaRecorder === 'undefined') return;
+
+      const mimeOptions = [
+        'audio/webm;codecs=opus',
+        'audio/webm',
+        'audio/ogg;codecs=opus',
+        'audio/mp4'
+      ];
+      const chosenMime = mimeOptions.find(t => MediaRecorder.isTypeSupported(t)) || '';
+
+      const cycleRecorder = () => {
+        if (!inCall || isMuted || !localStream || !remoteId || !socket || !socket.connected) return;
+        if (directAudioConnected) return;
+
+        try {
+          const recorder = chosenMime
+            ? new MediaRecorder(localStream, { mimeType: chosenMime })
+            : new MediaRecorder(localStream);
+
+          const chunks = [];
+          recorder.ondataavailable = (ev) => {
+            if (ev.data && ev.data.size > 0) {
+              chunks.push(ev.data);
+            }
+          };
+
+          recorder.onstop = async () => {
+            if (directAudioConnected || isMuted || !inCall || chunks.length === 0) return;
+            const blob = new Blob(chunks, { type: recorder.mimeType || 'audio/webm' });
+            const buffer = await blob.arrayBuffer();
+            if (buffer.byteLength > 0 && buffer.byteLength < 250000 && remoteId && socket?.connected) {
+              socket.emit('relay-audio', {
+                to: remoteId,
+                chunk: {
+                  mimeType: recorder.mimeType || 'audio/webm',
+                  data: buffer
+                }
+              });
+            }
+          };
+
+          recorder.start();
+          mediaRecorder = recorder;
+
+          setTimeout(() => {
+            if (recorder.state === 'recording') {
+              try { recorder.stop(); } catch (_) {}
+            }
+          }, 420);
+        } catch (_) {}
+      };
+
+      cycleRecorder();
+      audioRelayTimer = setInterval(cycleRecorder, 450);
+    }
+
+    function stopRelayAudioSender() {
+      if (audioRelayTimer) {
+        clearInterval(audioRelayTimer);
+        audioRelayTimer = null;
+      }
+      if (mediaRecorder && mediaRecorder.state !== 'inactive') {
+        try { mediaRecorder.stop(); } catch (_) {}
+      }
+      mediaRecorder = null;
+    }
+
+    function playNextRelayAudio() {
+      if (isPlayingRelayChunk || audioQueue.length === 0) return;
+      isPlayingRelayChunk = true;
+      const item = audioQueue.shift();
+
+      try {
+        const blob = new Blob([item.data], { type: item.mimeType || 'audio/webm' });
+        const url = URL.createObjectURL(blob);
+        const clip = new Audio(url);
+        clip.volume = isSpeakerOn ? 1.0 : 0.35;
+        clip.onended = () => {
+          URL.revokeObjectURL(url);
+          isPlayingRelayChunk = false;
+          playNextRelayAudio();
+        };
+        clip.onerror = () => {
+          URL.revokeObjectURL(url);
+          isPlayingRelayChunk = false;
+          playNextRelayAudio();
+        };
+        clip.play().catch(() => {
+          URL.revokeObjectURL(url);
+          isPlayingRelayChunk = false;
+          playNextRelayAudio();
+        });
+      } catch (_) {
+        isPlayingRelayChunk = false;
+        playNextRelayAudio();
       }
     }
 
@@ -791,8 +901,10 @@
     function sendChatPayload(payloadObj) {
       const serialized = JSON.stringify(payloadObj);
       if (dataChannel && dataChannel.readyState === 'open') {
-        dataChannel.send(serialized);
-        return;
+        try {
+          dataChannel.send(serialized);
+          return;
+        } catch (_) {}
       }
       if (remoteId && socket && socket.connected) {
         socket.emit('relay-chat', { to: remoteId, payload: payloadObj });
@@ -1045,6 +1157,47 @@
       }
     }
 
+    async function acquireLocalMic() {
+      if (localStream) {
+        const activeTracks = localStream.getAudioTracks().filter(t => t.readyState === 'live');
+        if (activeTracks.length > 0) return localStream;
+      }
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true
+        },
+        video: false
+      });
+      localStream = stream;
+      return localStream;
+    }
+
+    function attachAudioTracksToPc(targetPc) {
+      if (!targetPc || !localStream) return;
+      const existingSenders = targetPc.getSenders().filter(s => s.track && s.track.kind === 'audio');
+      audioSenders = [];
+      localStream.getAudioTracks().forEach(track => {
+        track.enabled = !isMuted;
+        const alreadyAdded = existingSenders.some(s => s.track && s.track.id === track.id);
+        if (!alreadyAdded) {
+          const sender = targetPc.addTrack(track, localStream);
+          if (sender) audioSenders.push(sender);
+        }
+      });
+    }
+
+    async function flushPendingIceCandidates() {
+      if (!pc || !pc.remoteDescription || !pc.remoteDescription.type) return;
+      while (pendingIceCandidates.length > 0) {
+        const cand = pendingIceCandidates.shift();
+        try {
+          await pc.addIceCandidate(new RTCIceCandidate(cand));
+        } catch (_) {}
+      }
+    }
+
     function initSocket(forceNew = false) {
       const peerId = getPersistentId(forceNew);
       if (socket) socket.disconnect();
@@ -1077,6 +1230,16 @@
         handleIncomingChatPayload(payload, from);
       });
 
+      socket.on('relay-audio', ({ from, chunk }) => {
+        if (callEndedByUser || !inCall || isSpeakerOn === false && remoteAudio.volume === 0) return;
+        if (from && remoteId && from !== remoteId) return;
+        if (!directAudioConnected && chunk && chunk.data) {
+          audioQueue.push(chunk);
+          if (audioQueue.length > 20) audioQueue.shift();
+          playNextRelayAudio();
+        }
+      });
+
       socket.on('disconnect', () => {
         renderOnlineUsers([]);
         if (!localStream && (!pc || pc.connectionState !== 'connected')) {
@@ -1093,13 +1256,14 @@
       });
 
       socket.on('signal', async ({ from, data }) => {
+        if (!data) return;
         remoteId = from;
         if (!pc) createPeerConnection(false);
 
         if (data.type === 'call-offer') {
           callEndedByUser = false;
           pendingCallerFrom = from;
-          pendingCallOffer = data.offer;
+          pendingCallOffer = data.offer || null;
           showIncomingCallModal(from);
           return;
         }
@@ -1108,10 +1272,14 @@
           if (callEndedByUser) return;
           if (data.answer) {
             await pc.setRemoteDescription(new RTCSessionDescription(data.answer));
+            await flushPendingIceCandidates();
           }
           inCall = true;
           keepAudioAlive();
           syncCallButtons();
+          if (!directAudioConnected) {
+            startRelayAudioSender();
+          }
           addSystemMessage('🎙️ Voice call answered!');
           return;
         }
@@ -1130,26 +1298,54 @@
 
         if (data.type === 'offer') {
           await pc.setRemoteDescription(new RTCSessionDescription(data));
+          await flushPendingIceCandidates();
           const answer = await pc.createAnswer();
           await pc.setLocalDescription(answer);
           socket.emit('signal', { to: from, data: pc.localDescription });
         } else if (data.type === 'answer') {
           await pc.setRemoteDescription(new RTCSessionDescription(data));
+          await flushPendingIceCandidates();
         } else if (data.candidate) {
-          try {
-            await pc.addIceCandidate(new RTCIceCandidate(data.candidate));
-          } catch (_) {}
+          if (pc.remoteDescription && pc.remoteDescription.type) {
+            try {
+              await pc.addIceCandidate(new RTCIceCandidate(data.candidate));
+            } catch (_) {}
+          } else {
+            pendingIceCandidates.push(data.candidate);
+          }
         }
       });
     }
 
     function createPeerConnection(isInitiator) {
-      if (pc) pc.close();
+      if (pc) {
+        try { pc.close(); } catch (_) {}
+      }
+      pendingIceCandidates = [];
+      directAudioConnected = false;
       pc = new RTCPeerConnection(rtcConfig);
 
       pc.onicecandidate = (event) => {
-        if (event.candidate && remoteId) {
+        if (event.candidate && remoteId && socket && socket.connected) {
           socket.emit('signal', { to: remoteId, data: { candidate: event.candidate } });
+        }
+      };
+
+      pc.oniceconnectionstatechange = () => {
+        if (!pc) return;
+        if (pc.iceConnectionState === 'connected' || pc.iceConnectionState === 'completed') {
+          directAudioConnected = true;
+          stopRelayAudioSender();
+        } else if (
+          (pc.iceConnectionState === 'failed' || pc.iceConnectionState === 'disconnected') &&
+          inCall &&
+          !callEndedByUser
+        ) {
+          directAudioConnected = false;
+          startRelayAudioSender();
+          if (typeof pc.restartIce === 'function') {
+            try { pc.restartIce(); } catch (_) {}
+          }
         }
       };
 
@@ -1158,14 +1354,21 @@
         if (pc.connectionState === 'connected') {
           setBadge('connected', 'Connected');
           setChatEnabled(true);
-        } else if (pc.connectionState === 'failed' && relayChatActive) {
-          addSystemMessage('Relay chat active (direct P2P audio restricted by network).');
+        } else if ((pc.connectionState === 'failed' || pc.connectionState === 'disconnected') && inCall && !callEndedByUser) {
+          directAudioConnected = false;
+          startRelayAudioSender();
+          addSystemMessage('Using fallback voice relay across networks.');
         }
       };
 
       pc.ontrack = async (event) => {
         if (callEndedByUser) return;
-        remoteAudio.srcObject = event.streams[0];
+        directAudioConnected = true;
+        stopRelayAudioSender();
+        const stream = event.streams && event.streams[0]
+          ? event.streams[0]
+          : new MediaStream([event.track]);
+        remoteAudio.srcObject = stream;
         await applySpeakerMode();
         remoteAudio.play().catch(() => {
           addSystemMessage('Tap the screen if audio playback is muted.');
@@ -1177,7 +1380,7 @@
       };
 
       if (isInitiator) {
-        dataChannel = pc.createDataChannel('chat');
+        dataChannel = pc.createDataChannel('chat', { ordered: true });
         setupDataChannel();
       } else {
         pc.ondatachannel = (event) => {
@@ -1234,7 +1437,7 @@
       addSystemMessage('Connecting to ' + findPeerLabel(targetId) + '...');
       createPeerConnection(true);
 
-      const offer = await pc.createOffer();
+      const offer = await pc.createOffer({ offerToReceiveAudio: true });
       await pc.setLocalDescription(offer);
       socket.emit('signal', { to: targetId, data: pc.localDescription });
     }
@@ -1271,21 +1474,28 @@
     }
 
     async function startVoiceCall() {
-      if (!pc || !remoteId || !socket || !socket.connected) return;
+      if (!remoteId || !socket || !socket.connected) return;
       try {
         callEndedByUser = false;
-        localStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
-        audioSenders = [];
-        localStream.getTracks().forEach(track => {
-          const sender = pc.addTrack(track, localStream);
-          if (sender) audioSenders.push(sender);
-        });
-        const offer = await pc.createOffer();
+        directAudioConnected = false;
+        await acquireLocalMic();
+        createPeerConnection(true);
+        attachAudioTracksToPc(pc);
+
+        const offer = await pc.createOffer({ offerToReceiveAudio: true });
         await pc.setLocalDescription(offer);
+
         inCall = true;
         keepAudioAlive();
+        applySpeakerMode();
         syncCallButtons();
-        socket.emit('signal', { to: remoteId, data: { type: 'call-offer', offer: pc.localDescription } });
+
+        socket.emit('signal', {
+          to: remoteId,
+          data: { type: 'call-offer', offer: pc.localDescription }
+        });
+
+        startRelayAudioSender();
         addSystemMessage('Calling ' + findPeerLabel(remoteId) + '...');
       } catch (_) {
         cleanupCall();
@@ -1300,26 +1510,35 @@
 
       if (!callerId) return;
       callEndedByUser = false;
+      directAudioConnected = false;
       remoteId = callerId;
-      if (!pc) createPeerConnection(false);
 
       try {
-        localStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
-        audioSenders = [];
-        localStream.getTracks().forEach(track => {
-          const sender = pc.addTrack(track, localStream);
-          if (sender) audioSenders.push(sender);
-        });
+        await acquireLocalMic();
+        createPeerConnection(false);
+        attachAudioTracksToPc(pc);
 
         if (offer) {
           await pc.setRemoteDescription(new RTCSessionDescription(offer));
+          await flushPendingIceCandidates();
           const answer = await pc.createAnswer();
           await pc.setLocalDescription(answer);
-          socket.emit('signal', { to: callerId, data: { type: 'call-answer', answer: pc.localDescription } });
+          socket.emit('signal', {
+            to: callerId,
+            data: { type: 'call-answer', answer: pc.localDescription }
+          });
+        } else {
+          socket.emit('signal', {
+            to: callerId,
+            data: { type: 'call-answer' }
+          });
         }
+
         inCall = true;
         keepAudioAlive();
+        await applySpeakerMode();
         syncCallButtons();
+        startRelayAudioSender();
         addSystemMessage('Answered voice call from ' + findPeerLabel(callerId) + '.');
       } catch (_) {
         cleanupCall();
@@ -1354,9 +1573,13 @@
 
     function cleanupCall() {
       hideIncomingCallModal();
+      stopRelayAudioSender();
       stopAudioKeepAlive();
       inCall = false;
       isMuted = false;
+      directAudioConnected = false;
+      audioQueue = [];
+      isPlayingRelayChunk = false;
 
       if (localStream) {
         localStream.getTracks().forEach(t => {
@@ -1387,7 +1610,10 @@
         initSocket(false);
         return;
       }
-      if (pc) { pc.close(); pc = null; }
+      if (pc) {
+        try { pc.close(); } catch (_) {}
+        pc = null;
+      }
       relayChatActive = false;
       cleanupCall();
       setChatEnabled(false);
