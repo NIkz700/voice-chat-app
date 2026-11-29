@@ -550,6 +550,7 @@
     let captureMuteGain = null;
     let nextRelayPlayTime = 0;
     let callWatchdogTimer = null;
+    let hasHeadsetAttached = false;
 
     let pendingIceCandidates = [];
     let directAudioVerified = false;
@@ -585,7 +586,6 @@
     }
 
     function softLimitSample(val) {
-      // Gentle soft saturation to boost quiet speech without harsh clipping
       const boosted = val * OUTGOING_MIC_BOOST;
       if (boosted > 0.85) {
         return 0.85 + (1 - 0.85) * Math.tanh((boosted - 0.85) * 3);
@@ -596,15 +596,38 @@
       return boosted;
     }
 
+    function getDesiredAudioLevels() {
+      if (hasHeadsetAttached) {
+        return {
+          remoteVolume: isSpeakerOn ? 0.85 : 0.45,
+          relayGain: isSpeakerOn ? 0.9 : 0.45
+        };
+      }
+      if (isSpeakerOn) {
+        return {
+          remoteVolume: 0.95,
+          relayGain: 1.05
+        };
+      }
+      // Speaker OFF: noticeably quieter so low phone volume actually lowers sound
+      return {
+        remoteVolume: 0.18,
+        relayGain: 0.12
+      };
+    }
+
     async function unlockSharedAudioContext() {
       const AudioCtx = window.AudioContext || window.webkitAudioContext;
       if (!AudioCtx) return null;
 
+      const levels = getDesiredAudioLevels();
       if (!sharedAudioCtx) {
         sharedAudioCtx = new AudioCtx();
         sharedGainNode = sharedAudioCtx.createGain();
-        sharedGainNode.gain.value = isSpeakerOn ? 1.8 : 0.35;
+        sharedGainNode.gain.value = levels.relayGain;
         sharedGainNode.connect(sharedAudioCtx.destination);
+      } else if (sharedGainNode) {
+        sharedGainNode.gain.value = levels.relayGain;
       }
 
       if (sharedAudioCtx.state === 'suspended') {
@@ -613,6 +636,70 @@
         } catch (_) {}
       }
       return sharedAudioCtx;
+    }
+
+    async function detectHeadsetDevice() {
+      if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) {
+        return false;
+      }
+      try {
+        const devices = await navigator.mediaDevices.enumerateDevices();
+        const audioDevs = devices.filter(d => d.kind === 'audiooutput' || d.kind === 'audioinput');
+        return audioDevs.some(d =>
+          /bluetooth|headset|headphone|earbud|airpods|buds|wired|usb|hands-?free|sco|a2dp/i.test(d.label || '')
+        );
+      } catch (_) {
+        return false;
+      }
+    }
+
+    async function refreshAudioRoute(announce = false) {
+      hasHeadsetAttached = await detectHeadsetDevice();
+      const levels = getDesiredAudioLevels();
+      remoteAudio.volume = levels.remoteVolume;
+
+      const ctx = await unlockSharedAudioContext();
+      if (ctx && sharedGainNode) {
+        sharedGainNode.gain.value = levels.relayGain;
+      }
+
+      if (typeof remoteAudio.setSinkId === 'function' && navigator.mediaDevices?.enumerateDevices) {
+        try {
+          const devices = await navigator.mediaDevices.enumerateDevices();
+          const outputs = devices.filter(d => d.kind === 'audiooutput');
+          if (outputs.length > 0) {
+            let target = null;
+            if (hasHeadsetAttached) {
+              target = outputs.find(d => /bluetooth|headset|headphone|earbud|airpods|buds|wired|usb/i.test(d.label || '')) || outputs[0];
+            } else if (isSpeakerOn) {
+              target = outputs.find(d => /speaker|loud|hands-?free/i.test(d.label || '')) || outputs[0];
+            } else {
+              target = outputs.find(d => /earpiece|receiver|default/i.test(d.label || '')) || outputs[0];
+            }
+            if (target && target.deviceId) {
+              await remoteAudio.setSinkId(target.deviceId);
+            }
+          }
+        } catch (_) {}
+      }
+
+      if (inCall) {
+        nextRelayPlayTime = 0;
+        if (remoteAudio.srcObject) {
+          remoteAudio.play().catch(() => {});
+        }
+        if (localStream) {
+          await startRelayAudioStreamer();
+        }
+      }
+
+      if (announce) {
+        if (hasHeadsetAttached) {
+          addSystemMessage('🎧 Headset / Bluetooth audio route refreshed.');
+        } else {
+          addSystemMessage(isSpeakerOn ? '🔊 Loudspeaker enabled.' : '🔈 Speaker off (lower volume mode).');
+        }
+      }
     }
 
     function startCallWatchdog() {
@@ -812,12 +899,18 @@
       nextRelayPlayTime = 0;
     }
 
+    if (navigator.mediaDevices && 'ondevicechange' in navigator.mediaDevices) {
+      navigator.mediaDevices.addEventListener('devicechange', () => {
+        setTimeout(() => {
+          refreshAudioRoute(true);
+        }, 250);
+      });
+    }
+
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible' && inCall) {
         keepAudioAlive();
-        if (remoteAudio && remoteAudio.srcObject) {
-          remoteAudio.play().catch(() => {});
-        }
+        refreshAudioRoute(false);
       }
     });
 
@@ -1184,47 +1277,30 @@
       hangupBtn.disabled = !inCall;
     }
 
-    async function applySpeakerMode() {
-      const vol = isSpeakerOn ? 1.0 : 0.35;
-      remoteAudio.volume = vol;
-      if (sharedGainNode) {
-        sharedGainNode.gain.value = isSpeakerOn ? 1.8 : 0.35;
-      }
+    function syncSpeakerButtonUi() {
       if (isSpeakerOn) {
         speakerBtn.classList.add('loud-active');
         speakerBtn.textContent = '🔊 Speaker';
       } else {
         speakerBtn.classList.remove('loud-active');
-        speakerBtn.textContent = '🔈 Earpiece';
+        speakerBtn.textContent = '🔈 Speaker Off';
       }
+    }
 
-      if (typeof remoteAudio.setSinkId === 'function' && navigator.mediaDevices?.enumerateDevices) {
-        try {
-          const devices = await navigator.mediaDevices.enumerateDevices();
-          const outputs = devices.filter(d => d.kind === 'audiooutput');
-          if (outputs.length > 0) {
-            const target = isSpeakerOn
-              ? outputs.find(d => /speaker|loud|hands-?free/i.test(d.label)) || outputs[0]
-              : outputs.find(d => /earpiece|receiver|headset|default/i.test(d.label)) || outputs[0];
-            if (target && target.deviceId) {
-              await remoteAudio.setSinkId(target.deviceId);
-            }
-          }
-        } catch (_) {}
-      }
+    async function applySpeakerMode() {
+      syncSpeakerButtonUi();
+      await refreshAudioRoute(false);
     }
 
     async function toggleSpeaker() {
       isSpeakerOn = !isSpeakerOn;
-      await applySpeakerMode();
-      if (remoteAudio.srcObject) {
-        remoteAudio.play().catch(() => {});
-      }
-      addSystemMessage(isSpeakerOn ? 'Loudspeaker enabled.' : 'Switched to earpiece / normal audio.');
+      syncSpeakerButtonUi();
+      await refreshAudioRoute(true);
     }
 
     async function promptMediaOnLoad() {
-      await applySpeakerMode();
+      syncSpeakerButtonUi();
+      await refreshAudioRoute(false);
       if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return;
       try {
         const tempStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
