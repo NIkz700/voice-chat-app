@@ -541,7 +541,6 @@
     let latestOnlineUsers = [];
     let keepAliveCtx = null;
 
-    // ICE candidate buffer + smooth continuous PCM relay audio engine
     let pendingIceCandidates = [];
     let directAudioConnected = false;
 
@@ -682,7 +681,7 @@
         playbackGain = playbackCtx.createGain();
         playbackGain.gain.value = isSpeakerOn ? 1.0 : 0.35;
         playbackGain.connect(playbackCtx.destination);
-        nextPlaybackTime = playbackCtx.currentTime + 0.04;
+        nextPlaybackTime = playbackCtx.currentTime + 0.08;
       }
       if (playbackCtx.state === 'suspended') {
         playbackCtx.resume().catch(() => {});
@@ -705,9 +704,8 @@
       }
 
       const now = ctx.currentTime;
-      // Reset drift if buffer fell behind or drifted too far ahead
-      if (nextPlaybackTime < now + 0.02 || nextPlaybackTime > now + 0.35) {
-        nextPlaybackTime = now + 0.05;
+      if (nextPlaybackTime < now + 0.04 || nextPlaybackTime > now + 0.5) {
+        nextPlaybackTime = now + 0.08;
       }
 
       const source = ctx.createBufferSource();
@@ -730,8 +728,7 @@
           captureCtx.resume().catch(() => {});
         }
         captureSource = captureCtx.createMediaStreamSource(localStream);
-        // 2048 samples gives smooth low-latency streaming without heavy CPU load
-        captureProcessor = captureCtx.createScriptProcessor(2048, 1, 1);
+        captureProcessor = captureCtx.createScriptProcessor(4096, 1, 1);
         captureGain = captureCtx.createGain();
         captureGain.gain.value = 0;
 
@@ -740,13 +737,12 @@
           if (!remoteId || !socket || !socket.connected) return;
 
           const inputData = event.inputBuffer.getChannelData(0);
-          // Simple noise gate to avoid sending pure silence noise on mobile data
           let peak = 0;
           for (let i = 0; i < inputData.length; i += 4) {
             const abs = Math.abs(inputData[i]);
             if (abs > peak) peak = abs;
           }
-          if (peak < 0.008) return;
+          if (peak < 0.006) return;
 
           const pcm16 = downsampleToInt16(inputData, captureCtx.sampleRate, PCM_SAMPLE_RATE);
           socket.emit('relay-audio', {
